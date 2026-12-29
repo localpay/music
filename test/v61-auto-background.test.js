@@ -103,5 +103,5 @@ test('v6.1: UI exposes persistent opt-in and approved candidate; no hidden exter
   assert.match(app,/if\(!e\.isTrusted\)/);
   const lifecycle=p.slice(p.indexOf('export function onBackground'),p.indexOf('// The app is still in the foreground'));
   assert.doesNotMatch(lifecycle,/window\.open|location\.|youtubeMusicIntent|fetch\(|lookupAlternatives/);
-  assert.match(sw,/shell-v17/);assert.match(html,/style\.css\?v=61/);
+  assert.match(sw,/shell-v18/);assert.match(html,/style\.css\?v=62/);
 });

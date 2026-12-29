@@ -125,5 +125,5 @@ test('v5.8: route consumes fragment; CAF chooser invoked only from user click, m
   assert.match(app,/textContent:'Nest Mini에 연결',onclick:\(\)=>choose\(true\)/);
   assert.match(app,/textContent:'현재 곡 주소 복사'/);
   assert.match(app,/pauseForChrome\(\)/);
-  assert.match(sw,/shell-v17/);assert.match(sw,/'\/cast-handoff.js'/);
+  assert.match(sw,/shell-v18/);assert.match(sw,/'\/cast-handoff.js'/);
 });

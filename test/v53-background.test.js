@@ -148,7 +148,7 @@ test('Background: native audio shell, lifecycle import, no wake lock or audio ca
   const html=readFileSync('public/index.html','utf8'),app=readFileSync('public/app.js','utf8'),sw=readFileSync('public/sw.js','utf8');
   assert.match(html,/<audio id="audio" preload="metadata"><\/audio>/);
   assert.match(html,/id="background-status"/);assert.match(app,/bindPlaybackLifecycle/);
-  assert.match(sw,/sorichang-shell-v17/);assert.match(sw,/'\/background.js'/);
+  assert.match(sw,/sorichang-shell-v18/);assert.match(sw,/'\/background.js'/);
   assert.doesNotMatch(readFileSync('public/background.js','utf8'),/navigator\.wakeLock|new AudioContext|new Audio\(/);
   assert.match(sw,/url\.origin !== location\.origin/);
 });

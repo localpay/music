@@ -97,5 +97,5 @@ test('YouTube Music: both direct controls and official fallback exposed; lifecyc
   const lifecycle=player.slice(player.indexOf('export function onBackground'),player.indexOf('// The app is still in the foreground'));
   assert.doesNotMatch(lifecycle,/prepareYouTubeMusicHandoff|youtubeMusicIntent|window\.open|location\./);
   assert.match(css,/body\.ytmusic:not\(\.now\) #window\{bottom:calc\(var\(--nav\) \+ 122px/);
-  assert.match(sw,/shell-v17/);assert.match(sw,/'\/youtube-music.js'/);
+  assert.match(sw,/shell-v18/);assert.match(sw,/'\/youtube-music.js'/);
 });

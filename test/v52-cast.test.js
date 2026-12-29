@@ -310,7 +310,7 @@ test('Cast v5.7: both UI buttons use same toggle and expose active/transition st
   assert.match(app,/for\(const id of \['mini-cast','t-cast'\]\)/);
   assert.match(app,/b.onclick=P.castAction/);
   assert.match(app,/aria-busy/);assert.match(app,/Cast 버튼을 다시 누르면 휴대폰에서 이어 듣기/);
-  assert.match(css,/\.cast-btn\[data-cast-state=connected\]/);assert.match(sw,/shell-v17/);
+  assert.match(css,/\.cast-btn\[data-cast-state=connected\]/);assert.match(sw,/shell-v18/);
 });
 
 test('Cast v5.7: pause or seek while waiting for handoff changes local intent without restarting receiver',async()=>{

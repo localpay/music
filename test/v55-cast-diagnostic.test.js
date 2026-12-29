@@ -97,6 +97,6 @@ test('Cast v5.5: HTML icons not disabled; diagnostic click and cache-busted modu
   assert.match(app,/b\.disabled=false;b\.dataset\.castState/);
   assert.match(app,/Google Chrome에서 열기/);
   assert.match(app,/전송 가능한 공개 오디오 찾기/);
-  assert.match(sw,/sorichang-shell-v17/);
+  assert.match(sw,/sorichang-shell-v18/);
   assert.match(sw,/'\/cast-ui.js'/);
 });

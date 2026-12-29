@@ -60,5 +60,5 @@ test('v6.0: opt-in controls and official explicit links, no hidden launch, shell
   assert.match(app,/findAlternatives\(t\)\.then/);assert.match(app,/if\(!e\.isTrusted\)/);assert.match(app,/choices\.isConnected/);
   assert.match(p,/if\(play&&!isPageHidden\(\)\)hooks\.lockChoice/);
   assert.match(p,/S\.lockMode&&!R\.room&&!cast\.status\(\)\.connected/);
-  assert.match(sw,/shell-v17/);assert.match(html,/style\.css\?v=61/);
+  assert.match(sw,/shell-v18/);assert.match(html,/style\.css\?v=62/);
 });
