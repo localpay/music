@@ -177,7 +177,11 @@ const importFile = () => pickFiles('.json,application/json', false, async ([f]) 
 const fileName = (n) => `waveroom-${n.replace(/[^\p{L}\p{N}_-]+/gu, '-')}.json`;
 let installer = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; });
-export const helpSheet = () => sheet('도움말 · Google Cast',
+export const helpSheet = () => sheet('도움말 · 화면 잠금 재생 / Google Cast',
+  h('h3',{textContent:'화면을 끄고 계속 듣기'}),
+  h('p',{textContent:'공개 오디오(Audius, Jamendo 등), 팟캐스트, 내 파일은 재생 버튼을 눌러 소리가 나면 전원 버튼으로 화면을 잠가도 재생을 이어갈 수 있어요. 잠금화면의 미디어 알림 또는 이어폰 버튼으로 재생을 조작할 수 있어요.'}),
+  h('p',{textContent:'갤럭시에서 재생이 끊기면 설정 → 애플리케이션 → 웨이브룸 → 배터리 → 제한 없음(표시될 때)을 선택하고, 배터리 → 백그라운드 사용 제한 → 절전 예외 앱에서 웨이브룸을 추가하세요. 설치 기반 브라우저(Chrome)의 설정도 확인하세요. 절전 예외는 배터리 사용량이 늘 수 있어요.'}),
+  h('p',{textContent:'화면이 꺼진 동안에는 재생목록의 YouTube 영상은 건너뛰고 허용된 오디오 곡을 이어서 재생해요. 화면을 켜면 YouTube 공식 플레이어를 다시 사용할 수 있어요. 시스템이 웹 앱을 강제 종료하면 마지막 저장 위치에서 수동으로 이어 들을 수 있어요.'}),
   h('h3',{textContent:'Nest Mini로 듣기'}),
   h('p',{textContent:'현재 Cast 상태: '+P.cast.status().reason}),
   P.current?.() && P.castHint()!==P.cast.status().reason && h('p',{textContent:'현재 곡: '+P.castHint()}),
@@ -187,7 +191,7 @@ export const helpSheet = () => sheet('도움말 · Google Cast',
   h('p',{textContent:'“헤이 구글, 음악 틀어줘”의 기본 음악 서비스는 웨이브룸으로 변경할 수 없어요. Cast 중에는 같이 듣기 방·팟캐스트 배속을 지원하지 않으며, 브라우저를 닫으면 다음 곡 전송이 중단될 수 있어요.'}),
   h('h3',{textContent:'단축키와 잠금화면'}),
   h('dl', { className: 'keysheet' }, [['Space', '재생, 일시정지'], ['← →', '10초 이동'], ['↑ ↓', '음량'], ['M', '음소거'], ['N, P', '다음 곡, 이전 곡'], ['/', '검색']].map(([k, v]) => [h('dt', { textContent: k }), h('dd', { textContent: v })])),
-  h('p', { textContent: '광고 없는 음원, 내 파일, 팟캐스트는 잠금화면과 이어폰 버튼으로 조작할 수 있어요. 기기와 브라우저에 따라 화면을 끄면 멈출 수 있어요.' }),
+  h('p', { textContent: '오디오 음원은 공식 Media Session으로 잠금화면과 이어폰 버튼에서 조작할 수 있어요. 전화 통화, 강제 종료, 배터리 정책 또는 브라우저 제한은 존중하며 자동으로 강제 재시작하지 않아요.' }),
   h('p', { textContent: 'YouTube 곡은 영상이 보이는 동안만 재생되고, 화면을 끄면 멈출 수 있어요.' }));
 const useSheet = () => sheet('음원 이용 방식', h('p', { textContent: '상업 모드에서는 상업 이용을 허용한 CC·퍼블릭 도메인 곡만 보여 드려요. NC 라이선스, 라이선스 표시가 없는 곡, 상업 이용에 별도 계약이 필요한 Jamendo와 Freesound는 빠져요. 이 설정은 법률 자문이 아니니 실제 이용 전에 곡의 라이선스를 확인해 주세요.' }),
   Object.entries(USES).map(([k, name]) => item(k === S.use ? 'check' : 'info', `${name} 모드`, () => {
@@ -196,7 +200,7 @@ const useSheet = () => sheet('음원 이용 방식', h('p', { textContent: '상�
     note(`${name} 모드로 바꿨어요.`); hooks.syncSources?.().then(render);
   }, k === S.use)));
 const settings = () => sheet('설정', item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
-  installer && item('plus', '홈 화면에 앱 설치', () => { installer.prompt(); installer = null; }), item('info', '도움말 · Nest Mini / Cast', () => setTimeout(helpSheet)));
+  installer && item('plus', '홈 화면에 앱 설치', () => { installer.prompt(); installer = null; }), item('info', '도움말 · 화면 잠금 재생 / Nest Mini', () => setTimeout(helpSheet)));
 
 /* ---------- 순서 바꾸기: 끌거나 키보드 위아래 ---------- */
 function grip(t, i) {

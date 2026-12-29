@@ -286,3 +286,7 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 #mini-cast-disconnect{color:#a8edb2}
 #mini .ib{flex:none}
 @media(max-width:420px){#mini .ib{width:36px}#mini-open{gap:6px}#mini img{width:36px;height:36px}.tools .ib{width:36px}}
+
+/* Native audio background status */
+#background-status{font-size:12px;color:var(--soft);margin:8px 0 0;line-height:1.45}
+#background-status:empty{display:none}

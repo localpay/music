@@ -32,6 +32,7 @@
         <button id="k-play" class="big" aria-label="재생"></button>
         <button id="k-next" class="ib" aria-label="다음 곡"></button><button id="k-right" class="ib" aria-label="반복"></button>
       </div>
+      <p id="background-status" role="status"></p>
       <div id="cast-line"><span id="cast-status" role="status"></span><button id="cast-disconnect" class="cast-text" type="button" hidden>연결 해제</button></div>
       <div class="tools"><button id="t-cast" class="ib cast-btn" aria-label="스피커로 전송" disabled></button><button id="t-room" class="ib" aria-label="같이 듣기"></button><div id="vol"><button id="t-mute" class="ib" aria-label="음소거"></button><input id="volume" type="range" min="0" max="100" aria-label="음량"></div><button id="t-sleep" class="ib" aria-label="취침 타이머"></button><button id="t-share" class="ib" aria-label="공유"></button><button id="t-queue" class="ib" aria-label="재생목록"></button></div>
       <div id="about" hidden><b>에피소드 소개</b><p></p></div>
@@ -56,7 +57,7 @@
 </div>
 <dialog id="dlg" aria-labelledby="dlg-title"></dialog>
 <div id="dropzone" aria-hidden="true">여기에 놓으면 바로 재생돼요</div>
-<audio id="audio" preload="none"></audio>
+<audio id="audio" preload="metadata"></audio>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

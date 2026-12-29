@@ -7,6 +7,7 @@ import { SOURCES, badgeOf, uid, unlabeled } from './sources.js';
 import { store } from './storage.js';
 import { lookupAlternatives } from './alternatives.js';
 import * as P from './player.js';
+import { bindPlaybackLifecycle, isPageHidden, isDirectAudio } from './background.js';
 import { R, S, current, engine, hooks, keep, seek, step } from './player.js';
 import { NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackMenu } from './views.js';
 
@@ -81,6 +82,7 @@ function paintCast(t) {
   setIcon($('mini-cast-disconnect'),'castOff');$('mini-cast-disconnect').onclick=P.stopCast;
 }
 function paint() {
+  if(isPageHidden())return; // playback/session updates run in player.js even while locked
   const t = current(), yt = t?.source === 'youtube', pod = t?.source === 'podcast', open = now();
   $('mini').hidden = !t;
   paintCast(t);
@@ -101,7 +103,7 @@ function paint() {
   const on = P.isOn();
   document.querySelectorAll('[data-toggle=now]').forEach((b) => { setIcon(b, on ? 'pause' : 'play'); b.setAttribute('aria-label', on ? '일시정지' : `${t.title} 이어 듣기`); });
   for (const id of ['mini-play', 'k-play']) { setIcon($(id), on ? 'pause' : 'play'); $(id).setAttribute('aria-label', on ? '일시정지' : '재생'); $(id).onclick = P.toggle; }
-  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
+  $('background-status').textContent=yt?'YouTube · 화면을 켠 상태에서 재생':engine.isCast()?'스피커 연결 · 화면을 잠가도 현재 곡 재생':isDirectAudio(t)?(P.mediaSessionSupported()?'화면 잠금 재생 · 잠금화면에서 조작':'화면 잠금 재생 · 잠금화면 조작은 브라우저에 따라 다름'):'';
   setImg($('mini-art'), artOf(t)); setImg($('now-art'), artOf(t));
   $('mini-title').textContent = $('now-title').textContent = t.title;
   $('mini-artist').textContent = P.cast.status().connected ? P.cast.status().name+' · '+(S.waiting?'불러오는 중':S.playing?'스피커 재생':'연결됨') : S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name;
@@ -155,18 +157,17 @@ let scrubbing = false;
 function times(p, d) { $('cur').textContent = fmt(p); $('dur').textContent = current()?.source === 'podcast' && d ? `-${fmt(d - p)}` : fmt(d); }
 function tick() {
   const t = current();
-  if (!t || scrubbing) return;
+  if (!t || scrubbing || isPageHidden()) return;
   const loaded = engine.loaded(), d = loaded ? engine.duration() : t.duration || 0, p = loaded ? engine.position() : P.savedPos() || S.podPos[t.id] || 0;
   $('seek').max = Math.floor(d); $('seek').value = p; $('seek').setAttribute('aria-valuetext', `${fmt(p)} / ${fmt(d)}`);
   times(p, d);
   $('mini-bar').style.setProperty('--p', `${d ? Math.min(100, (p / d) * 100) : 0}%`);
-  if (t.source === 'podcast' && S.playing && p > 10) S.podPos[t.id] = Math.floor(p);
-  if (S.playing && loaded?.source !== 'youtube' && d >= p) try { navigator.mediaSession?.setPositionState?.({ duration: d, position: p, playbackRate: t.source === 'podcast' && !R.room && !engine.isCast() ? S.rate : 1 }); } catch { /* 미지원 */ }
+
 }
 setInterval(tick, 500);
-const savePod = () => { S.podPos = Object.fromEntries(Object.entries(S.podPos).slice(-100)); keep('podPos'); };
-setInterval(() => { if (!S.playing) return; P.savePos(); if (current()?.source === 'podcast') savePod(); }, 5000);
-addEventListener('pagehide', () => { P.savePos(); savePod(); });
+// Native audio uses its own timeupdate events, not a throttled UI timer.
+setInterval(()=>{if(S.playing&&!engine.isAudio())P.checkpoint();},5000);
+bindPlaybackLifecycle({checkpoint:()=>P.checkpoint(true),onHidden:P.onBackground,onVisible:P.onForeground});
 $('seek').oninput = () => { scrubbing = true; times(Number($('seek').value), Number($('seek').max)); };
 $('seek').onchange = () => { scrubbing = false; if (engine.loaded()) seek(Number($('seek').value)); };
 
@@ -302,11 +303,6 @@ $('t-share').onclick = () => { const t = current(); if (R.room) P.invite(); else
 $('t-queue').onclick = () => go('#/queue');
 $('t-mute').onclick = P.mute;
 $('volume').oninput = (e) => P.setVolume(Number(e.target.value));
-if ('mediaSession' in navigator) {
-  const on = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch { /* 미지원 */ } };
-  on('play', P.resume); on('pause', P.pause); on('nexttrack', () => step(1)); on('previoustrack', () => step(-1));
-  on('seekbackward', () => seek(engine.position() - 15)); on('seekforward', () => seek(engine.position() + 15)); on('seekto', (d) => seek(d.seekTime));
-}
 if (/iP(hone|ad|od)/.test(navigator.userAgent)) document.body.classList.add('ios'); // 아이폰은 기기 버튼으로 음량 조절
 addEventListener('offline', () => note('인터넷이 끊겼어요. 내 파일은 계속 들을 수 있어요.', true));
 
