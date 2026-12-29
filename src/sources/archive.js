@@ -3,7 +3,7 @@
 import { GENRE_MAP, toGenre } from './genres.js';
 import { parseLicense } from '../../public/license.js';
 
-const ALBUMS = 6;
+const ALBUMS = 9; // 무료 요금제의 요청당 외부 호출 50회 안에서
 const list = (v) => (Array.isArray(v) ? v : String(v || '').split(';')).map((s) => s.trim()).filter(Boolean);
 const one = (v) => (Array.isArray(v) ? v[0] : v) || '';
 const seconds = (v) => String(v || 0).split(':').reduce((a, n) => a * 60 + (Number(n) || 0), 0);

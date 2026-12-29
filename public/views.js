@@ -1,7 +1,7 @@
 // 화면별 내용. 각 함수는 요소 목록을 돌려주고, 재생은 player.js에 맡깁니다.
 import { $, ask, artOf, cover, fmt, h, hash, ib, ic, item, note, pickFiles, saveFile, share, sheet, sky, total } from './ui.js';
 import { episodes, findShows, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchTracks, suggestKeywords, topShows, trending, underground } from './data.js';
-import { findLocal, forgetFile, hasFile, localTracks } from './local-files.js';
+import { findLocal, forgetFile, hasFile, keptBytes, localTracks, matchLocal, renameFile } from './local-files.js';
 import { ACTIVITIES, MIXES, daypart } from './mixes.js';
 import { genreName, logRecs, newest, orderMixes, pick, resumeOf, similarPlan, tasteOf, weekKey } from './recommend.js';
 import { searchOutcome } from './search-state.js';
@@ -77,15 +77,17 @@ export function trackMenu(t, extra = []) {
     item('library', '플레이리스트에 담기', () => P.addTo(t)), item('heart', P.liked(t) ? '좋아요 취소' : '좋아요', () => P.like(t)),
     t.artist && t.source === 'audius' && item('search', `${t.artist} 더 듣기`, () => go(`#/artist/audius/${encodeURIComponent(t.artist)}`)),
     t.source !== 'podcast' && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
+    t.source === 'youtube' && matchLocal(t) && item('yt', '내 파일 대신 YouTube 영상으로 재생', () => P.playList([t], 0, 'YouTube', { exact: true })),
+    t.source === 'local' && item('edit', '제목과 가수 고치기', () => ask('제목과 가수', [{ label: '제목', value: t.title, max: 100 }, { label: '가수', value: t.artist || '', max: 60, ph: '예: F.I.A' }], '저장', (title, artist) => { Object.assign(t, renameFile(t.id, title, artist)); note('고쳤어요. 검색할 때 이 이름으로 찾아요.'); render(); })),
     t.source === 'youtube' && item('yt', 'YouTube에서 열기', () => window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(t.id), '_blank', 'noopener,noreferrer')),
     isMusic(t.source) && item('info', '출처와 라이선스', () => creditSheet(t)),
     t.link && item('share', '원본 링크 공유', () => share(t.title, t.link)), extra);
 }
 function row(t, onclick, { sub, tail, cls = '', extra, quick, mixed } = {}) {
-  const lost = t.source === 'local' && !hasFile(t.id);
+  const lost = t.source === 'local' && !hasFile(t.id), mineToo = t.source === 'youtube' && matchLocal(t);
   const el = h('div', { className: `row ${cls}${mixed ? ' mixed' : ''}${quick ? ' quickrow' : ''}`, 'data-uid': uid(t) },
     h('button', { className: 'hit', type: 'button', onclick }, image(artOf(t)), h('span', {}, h('b', { textContent: t.title }),
-      h('small', { textContent: lost ? '파일을 다시 골라야 들을 수 있어요' : sub || [t.artist, t.why].filter(Boolean).join(' · ') }), mixed && badge(t))),
+      h('small', { textContent: lost ? '파일을 다시 골라야 들을 수 있어요' : sub || [mineToo && '내 파일로 재생', t.artist, t.why].filter(Boolean).join(' · ') }), mixed && badge(t))),
     tail ?? [quick && ib('later', `${t.title} 다음 곡으로 추가`, () => P.enqueue(t, true)), h('button', { className: 'ib like', type: 'button', 'data-like': uid(t), 'aria-label': `${t.title} 좋아요`, 'aria-pressed': P.liked(t), onclick: () => P.like(t) }, ic('heart')), ib('more', `${t.title} 더 보기`, () => trackMenu(t, extra?.() || []))]);
   if (current() && uid(current()) === uid(t)) el.classList.add('on');
   return el;
@@ -98,6 +100,7 @@ const actions = (tracks, ctx, ...extra) => h('div', { className: 'acts' }, ...ex
 const backBtn = () => ib('back', '뒤로', () => (history.length > 1 ? history.back() : go('#/home')));
 const head = (title, back, ...r) => h('div', { className: 'top' }, back && backBtn(), h('h1', { textContent: title }), ...r);
 const count = (ts) => h('p', { className: 'meta', textContent: `${ts.length}곡 · 전체 ${total(ts)}` });
+const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}GB` : `${Math.max(1, Math.round(n / 1e6))}MB`);
 const hero = (art, title, sub) => h('div', { className: 'hero mix' }, backBtn(), art, h('div', {}, h('h1', { textContent: title }), sub && h('p', { className: 'meta', textContent: sub })));
 
 /* ---------- 추천 ---------- */
@@ -291,20 +294,29 @@ const ALTS = {
   files: () => act('file', '내 파일 추가하기', () => P.chooseFiles()),
 };
 
+// 검색용 공개 API가 없는 곳은 공식 검색으로 연결하고, 받은 파일을 내 파일에 넣어 듣게 함
+const moreFree = (q) => sec('무료 음원 더 찾기',
+  h('p', { className: 'meta', textContent: '한국저작권위원회 공유마당에는 국악, 동요, 연주곡처럼 자유롭게 쓸 수 있는 국내 음원이 있어요. 이용 조건을 확인하고 받은 파일을 내 파일에 넣으면 광고 없이 들을 수 있어요.' }),
+  h('div', { className: 'next' }, h('a', { className: 'btn alt', href: `https://gongu.copyright.or.kr/gongu/search/search/list.do?menuNo=200070&kwd=${encodeURIComponent(q)}`, target: '_blank', rel: 'noopener noreferrer' }, ic('link'), '공유마당에서 찾기'), act('file', '내 파일 추가하기', () => P.chooseFiles(false))));
+
 // 광고 없는 음악 소스들을 동시에 찾고, 먼저 온 결과부터 보여 줌. 늦게 온 곡은 아래에 붙여 화면이 밀리지 않게 함
 function musicSection(q, ids, { all, ctx, onCount }) {
   const got = new Map(), state = {}, shown = [];
+  let limit = 8;
   const names = h('div', { className: 'seg', role: 'group', 'aria-label': '아티스트' }), body = h('div'), status = h('div'), bones = skeleton('rows');
-  const el = sec(all ? '광고 없는 음원' : SOURCES[ids[0]].name, names, body, bones, status);
+  const more = act('plus', '광고 없는 곡 더 보기', () => { limit = Infinity; draw(); });
+  more.hidden = true;
+  const el = sec(all ? '광고 없는 음원' : SOURCES[ids[0]].name, names, body, bones, h('div', { className: 'next' }, more), status);
   function draw() {
     const merged = dedupeSongs([...got.values()].flat()), per = {};
-    const list = merged.filter((t) => { per[t.source] = (per[t.source] || 0) + 1; return !all || per[t.source] <= 8; });
+    const list = merged.filter((t) => { per[t.source] = (per[t.source] || 0) + 1; return !all || per[t.source] <= limit; });
     // 이미 보여 준 곡은 자리를 지키고 새 곡만 뒤에 추가
     const keepIds = new Set(list.map(uid)), old = shown.filter((t) => keepIds.has(uid(t))), oldIds = new Set(old.map(uid));
     shown.splice(0, shown.length, ...old, ...list.filter((t) => !oldIds.has(uid(t))));
     const artists = [...new Map(merged.filter((t) => t.artist).map((t) => [t.artist, t.source]))].slice(0, 8);
     names.replaceChildren(...(artists.length > 1 ? artists.map(([a, s]) => h('a', { className: 'chip', href: `#/artist/${s}/${encodeURIComponent(a)}`, textContent: a })) : []));
     body.replaceChildren(...rows([...shown], ctx, () => ({ quick: true })).flat(3).filter(Boolean));
+    more.hidden = list.length >= merged.length;
     // 안내 문구는 그대로, 실패한 소스는 한 줄로 모으고 버튼 하나로 함께 다시 시도
     const failed = ids.filter((id) => state[id]?.retry), notes = ids.filter((id) => state[id]?.text && !state[id].retry);
     const line = (text, retry) => h('div', { className: 'stale', role: 'status' }, h('span', { textContent: text }), retry && chip('다시 시도', retry, { icon: 'refresh' }));
@@ -417,6 +429,7 @@ export const VIEWS = {
     if (ids.length) out.push(musicSection(q, ids, { all, ctx, onCount: (c) => { Object.assign(counts, c); update(); } }));
     if (show('podcast')) out.push(part('podcast', '팟캐스트', () => findShows(q), (ps) => (all ? shelf : (...k) => h('div', { className: 'grid' }, ...k))(ps.map(showCard)), all ? 'cards' : 'grid'));
     if (show('youtube') && !S.adFree) out.push(part('youtube', 'YouTube', () => searchTracks('youtube', q), (ts) => rows(all ? ts.slice(0, 10) : ts, ctx, opt)));
+    if (all || source === 'local') out.push(moreFree(q));
     update();
     return out;
   },
@@ -461,10 +474,10 @@ export const VIEWS = {
   history: () => [head('최근 들은 곡', true), S.history.length ? rows(S.history, '최근 들은 곡') : empty('아직 들은 곡이 없어요.', toDaily(), toSearch())],
   files() {
     const ts = localTracks(), lost = ts.filter((t) => !hasFile(t.id)).length;
-    return [head('내 파일', true), h('p', { className: 'meta', textContent: '파일은 이 기기 안에서만 재생되고 서버로 보내지 않아요. 화면에 끌어다 놓아도 돼요.' }),
-      lost > 0 && h('p', { className: 'warn', textContent: `새로고침한 뒤라 ${lost}곡은 파일을 다시 골라야 해요. 같은 파일을 고르면 목록이 그대로 이어져요.` }),
+    return [head('내 파일', true), h('p', { className: 'meta', textContent: `이 기기의 브라우저에만 보관하고 서버로 보내지 않아요.${keptBytes() ? ` 지금 ${size(keptBytes())}를 쓰고 있어요.` : ''} 방문 기록과 사이트 데이터를 지우면 함께 지워지니 원본은 따로 보관해 주세요.` }),
+      lost > 0 && h('p', { className: 'warn', textContent: `${lost}곡은 이 기기에 보관되어 있지 않아요. 같은 파일을 한 번만 다시 고르면 계속 들을 수 있어요.` }),
       h('div', { className: 'acts' }, h('button', { className: 'btn', type: 'button', textContent: '파일 고르기', onclick: () => P.chooseFiles(!ts.length) }), h('span', { className: 'sp' }), ts.length > lost && [shuffleBtn(), h('button', { className: 'big', type: 'button', 'aria-label': '모두 재생', onclick: () => P.playAll(ts.filter((t) => hasFile(t.id)), '내 파일') }, ic('play'))]),
-      ts.length ? rows(ts, '내 파일', (t) => ({ extra: () => [item('trash', '목록에서 빼기', () => { forgetFile(t.id); render(); })] })) : empty('아직 추가한 파일이 없어요. 위의 파일 고르기를 눌러 주세요.')];
+      ts.length ? rows(ts, '내 파일', (t) => ({ extra: () => [item('trash', '기기에서 지우기', async () => { await forgetFile(t.id); render(); })] })) : empty('아직 추가한 파일이 없어요. 위의 파일 고르기를 눌러 주세요.')];
   },
   playlist(id) {
     const p = S.playlists.find((x) => x.id === id);

@@ -12,7 +12,7 @@ import { createCastSender } from './cast-sender.js';
 import { castDescriptor, CAST_UNSUPPORTED, disconnectPlan, nextCastIndex } from './cast-policy.js';
 import { receiverInfo, validFavorite, sameReceiver } from './voice.js';
 import { castControls, castTrackStatus } from './cast-ui.js';
-import { ACCEPT, addFiles, hasFile } from './local-files.js';
+import { ACCEPT, addFiles, hasFile, matchLocal, restoreFiles } from './local-files.js';
 import { connectRoom, driftAction } from './room-client.js';
 import { SOURCES, dedupe, errorText, uid } from './sources.js';
 import { migrate, newId, store } from './storage.js';
@@ -435,16 +435,22 @@ function remember(t) {
 export const chooseFiles = (play = true) => pickFiles(ACCEPT, true, (fs) => takeFiles(fs, play));
 export async function takeFiles(fs, play = true) {
   note('파일을 읽는 중이에요.');
-  const { added, rejected } = await addFiles(fs);
+  const { added, rejected, unsaved } = await addFiles(fs);
   if (rejected.length) note(`mp3, m4a, ogg, wav만 열 수 있어요. 뺀 파일: ${rejected.slice(0, 3).join(', ')}${rejected.length > 3 ? ` 외 ${rejected.length - 3}개` : ''}`, true);
-  else note(`${added.length}개 파일을 불러왔어요. 파일은 이 기기 밖으로 나가지 않아요.`);
+  else if (unsaved.length) note(`저장 공간이 부족해 ${unsaved.length}개는 이번에만 들을 수 있어요. 필요 없는 파일을 빼고 다시 추가해 주세요.`, true);
+  else note(`${added.length}개 파일을 이 기기에 보관했어요. 다음에도 바로 들을 수 있어요.`);
   if (!added.length) return;
   const i = added.findIndex((t) => t.id === current()?.id);
   if (!R.room && current()?.source === 'local' && !engine.loaded() && i >= 0) start(savedPos()); // 다시 고른 파일이면 그 곡부터
   else if (play && !R.room) playList(added, 0, '내 파일');
   notify(); hooks.render();
 }
-const repick = () => sheet('파일을 다시 골라 주세요', h('p', { textContent: '브라우저는 보안 때문에 새로고침한 뒤 기기의 파일을 스스로 열 수 없어요. 같은 파일을 고르면 이어서 들을 수 있어요.' }), item('file', '파일 고르기', () => chooseFiles(false)));
+const repick = () => sheet('파일을 다시 골라 주세요', h('p', { textContent: '이 기기에 보관되지 않은 파일이에요. 같은 파일을 고르면 보관하고 이어서 들을 수 있어요.' }), item('file', '파일 고르기', () => chooseFiles(false)));
+
+// 보관해 둔 파일을 다시 연결하고 화면을 새로 그림
+export const wakeFiles = async () => { if (await restoreFiles()) { notify(); hooks.render(); } };
+// 유튜브 곡과 같은 노래가 내 파일에 있으면 내 파일로 바꿈
+const own = (t) => (R.room ? t : matchLocal(t) || t);
 
 /* ---------- 조작 ---------- */
 function waitForCastReturn(){
@@ -461,10 +467,12 @@ export function selectCastHandoff(t,position){
   Object.assign(S,{queue:[t],index:0,ctx:'Chrome에서 이어 듣기',errors:0});
   start(position,false,false,1,true);return true;
 }
-export function playList(tracks, i = 0, ctx = '') {
+export function playList(tracks, i = 0, ctx = '', { exact = false } = {}) {
   if (!tracks[i]||waitForCastReturn()) return;
   if (R.room) return roomAdd([tracks[i]]);
-  Object.assign(S, { queue: [...tracks], index: i, ctx, errors: 0 });
+  const queue = exact ? [...tracks] : tracks.map(own);
+  if (queue[i] !== tracks[i]) note('내 파일에 있는 곡이라 광고 없이 재생해요.');
+  Object.assign(S, { queue, index: i, ctx, errors: 0 });
   start();
 }
 export function replaceCurrent(t, original) {
@@ -481,6 +489,7 @@ export function playAll(tracks, ctx) {
 export function enqueue(t, next = false) {
   if (R.room) return roomAdd([t], next);
   if (!current()) return playList([t]);
+  t = own(t);
   S.queue.splice(next ? S.index + 1 : S.queue.length, 0, t);
   saveSession();
   note(next ? '다음 곡으로 넣었어요.' : '재생목록에 넣었어요.');

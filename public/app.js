@@ -371,7 +371,7 @@ async function search(q, source = 'all', play = false) {
       if (ts[0]?.title === 'YouTube 영상' && !ts[0].artist) note('검색 API 키가 없어 공식 영상 링크만 사용할 수 있어요.');
       if (!ts.length) return note('외부 재생이 허용되지 않은 영상이에요. YouTube에서 열어 주세요.', true);
       if (link.list && R.room) return P.playAll(ts);
-      return P.playList(ts, link.v ? Math.max(0, ts.findIndex((t) => t.id === link.v)) : 0, 'YouTube 링크');
+      return P.playList(ts, link.v ? Math.max(0, ts.findIndex((t) => t.id === link.v)) : 0, 'YouTube 링크', { exact: true });
     }
     if (/^https?:\/\//i.test(q)) return note(/youtu/.test(q) ? 'YouTube 주소가 올바르지 않아요. 영상 주소를 다시 확인해 주세요.' : '주소로는 YouTube 링크만 열 수 있어요.', true);
     S.recent = [q, ...S.recent.filter((x) => x !== q)].slice(0, 10); keep('recent');
@@ -739,6 +739,7 @@ addEventListener('focus',refreshCast);
 addEventListener('pageshow',refreshCast);
 addEventListener('online',refreshCast);
 document.addEventListener('visibilitychange',refreshCast);
+P.wakeFiles();
 syncSources().then(refreshJamendo);
 refreshSaved();
 if (code) { history.replaceState(null, '', `/${location.hash}`); P.askJoin(code.toUpperCase().slice(0, 6)); }

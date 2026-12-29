@@ -11,7 +11,7 @@ export const MOODS = [
   { id: 'party', name: '신나는 파티', genres: ['House', 'Pop'], mixes: ['happy', 'drive'], bg: '#a63a08', fg: '#ffc46b', art: 'dots' },
   { id: 'sleep', name: '잠들기 전', genres: ['Ambient', 'Acoustic'], mixes: ['night', 'focus'], bg: '#2d2163', fg: '#bdaaff', art: 'moons' },
 ];
-export const PICK_GENRES = ['Pop', 'R&B/Soul', 'Hip-Hop/Rap', 'Lo-Fi', 'Jazz', 'Acoustic', 'Electronic', 'House', 'Rock', 'Classical', 'Ambient', 'Folk'];
+export const PICK_GENRES = ['Pop', 'R&B/Soul', 'Hip-Hop/Rap', 'Lo-Fi', 'Jazz', 'Acoustic', 'Electronic', 'House', 'Rock', 'Classical', 'Ambient', 'Folk', 'Devotional'];
 
 const only = (list, allowed) => [...new Set(Array.isArray(list) ? list : [])].filter((x) => allowed.includes(x));
 export const makeTaste = (moods = [], genres = [], now = Date.now()) => ({

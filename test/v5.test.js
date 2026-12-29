@@ -11,10 +11,10 @@ import {errorText} from '../public/sources.js';
 
 const file=(id=1,license='https://creativecommons.org/publicdomain/zero/1.0/',url='https://upload.wikimedia.org/wikipedia/commons/a/ab/test.ogg',mime='audio/ogg')=>({pageid:id,title:'File:Example.ogg',imageinfo:[{url,mime,metadata:[{name:'length',value:180}],extmetadata:{LicenseUrl:{value:license},Artist:{value:'<b>Example artist</b>'},ObjectName:{value:'Example melody'}}}]});
 const sound=(id=3,license='Creative Commons 0',url='https://cdn.freesound.org/previews/3/3_1-hq.mp3')=>({id,name:'Ambient test.wav',username:'Example',license,duration:85,tags:['ambient'],previews:{'preview-hq-mp3':url}});
-test('Commons: 공식 PD/CC0, audio만 검색; 비허용 호스트와 불명확/제한 라이선스 배제',async()=>{
-  const body={query:{pages:[file(),file(2,'https://creativecommons.org/licenses/by/4.0/'),file(3,'https://creativecommons.org/publicdomain/mark/1.0/','https://untrusted.example/track.ogg'),file(4,'https://creativecommons.org/publicdomain/zero/1.0/','https://upload.wikimedia.org/x.jpg','image/jpeg')]}};
+test('Commons: 공식 PD/CC0/CC BY(-SA), audio만 검색; 비허용 호스트와 불명확/제한 라이선스 배제',async()=>{
+  const body={query:{pages:[file(),file(2,'https://creativecommons.org/licenses/by/4.0/'),file(3,'https://creativecommons.org/publicdomain/mark/1.0/','https://untrusted.example/track.ogg'),file(4,'https://creativecommons.org/publicdomain/zero/1.0/','https://upload.wikimedia.org/x.jpg','image/jpeg'),file(5,'https://creativecommons.org/licenses/by-nc/4.0/'),file(6,'https://creativecommons.org/licenses/by-nd/4.0/'),file(7,'')]}};
   const ts=commonsConvert(body).map(t=>cleanTrack(t)).filter(Boolean);
-  assert.equal(ts.length,1);assert.equal(ts[0].license,'CC0');assert.equal(ts[0].artist,'Example artist');assert.equal(ts[0].duration,180);
+  assert.deepEqual(ts.map(t=>t.license),['CC0','CC BY 4.0']);assert.equal(ts[0].artist,'Example artist');assert.equal(ts[0].duration,180);
   let req;await commons.search({get:async(u,opt)=>{req={u,opt};return body}},'piano');
   assert.equal(req.u.hostname,'commons.wikimedia.org');assert.equal(req.u.searchParams.get('gsrnamespace'),'6');assert.match(req.u.searchParams.get('gsrsearch'),/filetype:audio/);
   assert.equal(allowedFor(ts[0],'commercial'),true);

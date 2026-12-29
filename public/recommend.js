@@ -4,7 +4,7 @@ import { tasteWeights } from './taste.js';
 
 const DAY = 864e5;
 const GENRE_KO = {
-  'Lo-Fi': '로파이', Pop: '팝', Jazz: '재즈', Ambient: '앰비언트', 'Hip-Hop/Rap': '힙합', 'R&B/Soul': 'R&B', Electronic: '일렉트로닉',
+  Devotional: '찬양·가스펠', 'Lo-Fi': '로파이', Pop: '팝', Jazz: '재즈', Ambient: '앰비언트', 'Hip-Hop/Rap': '힙합', 'R&B/Soul': 'R&B', Electronic: '일렉트로닉',
   Acoustic: '어쿠스틱', Rock: '록', Classical: '클래식', House: '하우스', 'Deep House': '딥하우스', Techno: '테크노', Alternative: '얼터너티브',
   Folk: '포크', Funk: '펑크', Soundtrack: '사운드트랙', World: '월드뮤직', Latin: '라틴', Trap: '트랩', 'Drum & Bass': '드럼 앤 베이스',
 };
@@ -64,6 +64,7 @@ export const orderMixes = (mixes, taste) => {
 
 /* ---------- 비슷한 곡: 검색어에서 장르·무드 추정 ---------- */
 const HINTS = [
+  [/찬양|찬송|ccm|워십|복음성가|예배|가스펠|gospel|worship|hymn/i, '찬양', ['Devotional', 'Acoustic']],
   [/재즈|jazz/i, '재즈', ['Jazz', 'Lo-Fi']], [/로파이|lo-?fi/i, '로파이', ['Lo-Fi']], [/힙합|래퍼|랩(?:$|\s)|\brap\b|hip-?hop/i, '힙합', ['Hip-Hop/Rap', 'Trap']],
   [/알앤비|r\s?&\s?b|\brnb\b|소울|\bsoul\b/i, 'R&B', ['R&B/Soul']], [/발라드|ballad/i, '발라드', ['R&B/Soul', 'Acoustic']],
   [/클래식|피아노|교향곡|협주곡|classical|piano/i, '클래식', ['Classical', 'Ambient']], [/(?:^|\s)[록락](?:$|\s|밴드|음악|발라드)|밴드|메탈|\brock\b|metal/i, '록', ['Rock', 'Alternative']],

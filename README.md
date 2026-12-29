@@ -2,6 +2,16 @@
 
 광고 없는 음악을 먼저 들려주는 플레이어. Vanilla JavaScript와 Cloudflare Workers로 만들었고 빌드 과정이 없습니다.
 
+## v6.4에서 바뀐 것 — 내 파일 보관과 무료 음원 확대
+
+- **내 파일 보관**: 한 번 고른 음원을 이 기기의 브라우저 저장소(IndexedDB)에 보관해 새로고침하거나 앱을 다시 열어도 바로 재생합니다. 서버로 보내지 않습니다. 브라우저의 사이트 데이터를 지우거나 시크릿 모드를 닫으면 함께 지워지므로 원본은 따로 두세요. 공간이 부족하면 그 파일은 이번 방문에서만 재생됩니다.
+- **내 파일 우선 재생**: YouTube 곡과 제목이 같고 가수나 길이(±5초)도 맞는 내 파일이 있으면 내 파일을 재생합니다. 파일에 가수 정보가 없으면 제목이 4자 이상일 때 제목만으로 연결합니다. 라이브·커버·리믹스 표시가 다르면 바꾸지 않습니다. 곡 메뉴에서 YouTube 영상으로 재생할 수 있고, 같이 듣기 방과 직접 붙여 넣은 YouTube 링크에는 적용하지 않습니다.
+- **제목·가수 읽기와 고치기**: mp3 태그(ID3v2.3/2.4, 옛 EUC-KR 포함)를 읽고, 곡 메뉴에서 고칠 수 있습니다.
+- **Wikimedia Commons 허용 범위 확대**: CC0·퍼블릭 도메인에 더해 CC BY·CC BY-SA를 출처와 함께 표시합니다. NC·ND·불명확한 라이선스, MIDI, 30초 미만, 60MB 초과, 발음·낭독 파일은 제외합니다.
+- **찬양·찬송가 검색**: "찬양", "찬송가", "예배" 같은 말과 널리 알려진 찬송가·캐럴 22곡의 한국어 제목을 영어로도 찾습니다. 찬양 장르와 "고요한 예배당" 믹스를 추가했습니다.
+- **더 많은 결과**: Internet Archive는 앨범 6개 대신 9개를 살피고, 전체 검색에 "광고 없는 곡 더 보기"를 추가했습니다.
+- **공유마당 연결**: 음원용 공개 API를 확인하지 못해 내용을 긁어 오지 않고 공식 검색 페이지로 연결합니다.
+
 ## v6.3에서 바뀐 것 — 검색 오류 안내 정리
 
 - **Openverse**: 2026년 12월 초부터 서버에서 보내는 요청을 Cloudflare 확인 화면(403)으로 막고 있습니다. 인증된 키도 같습니다([Openverse 이슈 5956](https://github.com/WordPress/openverse/issues/5956)). 막힌 것을 알아채면 30분간 쉬게 하고 검색에서 조용히 뺍니다. 30분마다 다시 확인해 열리면 저절로 켜집니다. 확인 화면을 우회하지 않습니다.
@@ -122,7 +132,7 @@ v3에서 이름을 소리창에서 웨이브룸으로 바꿨습니다. 저장 �
 | 3 | Jamendo | 광고 없음 · Jamendo | `JAMENDO_CLIENT_ID` | 곡별 `license_ccurl` | 꺼짐 (별도 계약 필요) |
 | 4 | Openverse | 광고 없음 · Openverse | `OPENVERSE_CLIENT_ID`, `OPENVERSE_CLIENT_SECRET` | 곡별 `license_url` | NC와 Jamendo 파일 제외 |
 | 5 | Internet Archive | 광고 없음 · Internet Archive | 없음 | 넷레이블 음반의 `licenseurl`. 불명확하면 제외 | NC 제외 |
-| 6 | Wikimedia Commons | 광고 없음 · 공개 음원 | 없음 | CC0/퍼블릭 도메인 명시된 파일만 | 사용 가능 |
+| 6 | Wikimedia Commons | 광고 없음 · 공개 음원 | 없음 | CC0·퍼블릭 도메인·CC BY·CC BY-SA가 명시된 파일만 | 사용 가능 |
 | 7 | Freesound 클립 | 광고 없음 · CC0 클립 | `FREESOUND_API_KEY` | CC0, 공식 MP3 미리듣기 | 꺼짐 (별도 계약 필요) |
 | 8 | 팟캐스트 | 팟캐스트 | 없음 | 제작자가 RSS로 공개한 오디오. 방송 안에 광고가 있을 수 있음 | 그대로 |
 | 9 | YouTube | YouTube 공식 재생 · 광고 나올 수 있음 | `FREESOUND_API_KEY` | [Freesound API 신청](https://freesound.org/apiv2/apply/)에서 비상업용 API 키를 발급받아 Secret으로 등록합니다. |
@@ -195,6 +205,7 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 | `public/sw.js`, `_headers` | PWA 화면 캐시, 보안 헤더(CSP) |
 | `public/license.js` | 라이선스 해석, 이용 방식 판단 (서버와 공용) |
 | `public/terms.js` | 한국어 무드 검색어 → 영어 낱말 |
+| `public/file-store.js` | 내 파일 보관함(IndexedDB) |
 | `src/sources/` | 소스 어댑터(audius, jamendo, openverse, archive, commons, freesound), 실행기(index), 장르 매핑표(genres) |
 | `src/worker.js` | 검색·추천 API, 요청 제한 |
 | `src/room.js` | 같이 듣기 방 (Durable Object) |
@@ -208,7 +219,7 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 
 - YouTube 공식 재생에서는 광고가 나올 수 있고, 검색은 기본 하루 100회입니다.
 - 모바일 브라우저에서는 백그라운드 재생이 제한될 수 있습니다. YouTube는 화면을 끄면 멈출 수 있습니다.
-- 내 파일은 기기 밖으로 업로드되지 않습니다. 그래서 같이 듣기에 담을 수 없고, 새로고침하면 다시 골라야 합니다. 같은 파일을 고르면 목록이 이어집니다.
+- 내 파일은 기기 밖으로 업로드되지 않습니다. 그래서 같이 듣기에 담을 수 없습니다. 브라우저의 사이트 데이터를 지우면 보관한 파일도 지워지며, 같은 파일을 고르면 목록이 이어집니다.
 - m4a, ogg 재생 여부는 브라우저에 따라 다릅니다.
 - Jamendo, Openverse, Internet Archive는 인디·넷레이블 음악 중심이라 국내 인기곡은 거의 기대하기 어렵습니다. Commons는 공개 녹음·클래식 중심이며 Freesound는 음악 또는 앰비언스 클립(30~900초, 공식 미리듣기)입니다. 모든 상업 음원의 대체 곡을 찾을 수 있는 것은 아닙니다.
 - Commons의 파일 정보에는 길이가 누락될 수 있으며 브라우저에서 지원하는 오디오 코덱으로만 재생됩니다. 대체 후보의 제목/아티스트/길이는 제공처 메타데이터이며 권리 검증 또는 오디오 지문 대조가 아닙니다.

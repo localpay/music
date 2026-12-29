@@ -10,6 +10,7 @@ export const MIXES = [
   { id: 'acoustic', mood: 'Acoustic', title: '나무 의자', desc: '기타 한 대와 목소리', bg: '#5a3b14', fg: '#f0c98a', art: 'arcs', yt: '어쿠스틱 기타 인디', genre: 'Acoustic' },
   { id: 'rock', mood: 'Loud', title: '볼륨 끝까지', desc: '밴드 사운드', bg: '#3b3b12', fg: '#e6e96b', art: 'steps', yt: '밴드 록 명곡', genre: 'Rock' },
   { id: 'classic', mood: 'Classic', title: '빈 객석', desc: '클래식 소품', bg: '#4c2440', fg: '#efaed6', art: 'dots', yt: '클래식 명곡', genre: 'Classical' },
+  { id: 'praise', mood: 'Praise', title: '고요한 예배당', desc: '찬양과 가스펠', bg: '#1f3f6b', fg: '#f3d9a4', art: 'glass', yt: '은혜로운 찬양', genre: 'Devotional' },
 ];
 
 // from시부터 다음 구간 전까지. sun = 해의 높이(0~1), 밤은 달

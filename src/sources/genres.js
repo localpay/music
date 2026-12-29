@@ -1,6 +1,7 @@
 // 웨이브룸 공통 장르 ↔ 소스별 장르·태그. Audius는 공통 이름을 그대로 씁니다.
 //   jamendo: fuzzytags(하나라도 맞으면) / archive: subject / match: 소스가 준 태그를 공통 장르로 되돌릴 때
 export const GENRE_MAP = {
+  Devotional: { jamendo: 'gospel worship christian', archive: ['gospel', 'hymns', 'worship'], match: /gospel|worship|\bhymns?\b|devotional|\bpraise\b|christian music|sacred/i },
   'Lo-Fi': { jamendo: 'lofi chillhop downtempo', archive: ['lo-fi', 'downtempo'], match: /lo-?fi|chill ?-?hop|down-?tempo|chill-?out|trip-?hop/i },
   'Deep House': { jamendo: 'deephouse', archive: ['deep house'], match: /deep ?house/i },
   'Drum & Bass': { jamendo: 'drumnbass', archive: ['drum and bass', 'dnb'], match: /drum ?(?:&|n|and|'n'?) ?bass|\bdnb\b|jungle/i },

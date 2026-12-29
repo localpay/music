@@ -8,7 +8,7 @@ import commons from './commons.js';
 import freesound from './freesound.js';
 import { cleanTrack } from '../../public/track.js';
 import { allowedFor } from '../../public/license.js';
-import { expandQuery } from '../../public/terms.js';
+import { expandQuery, hymnTitle } from '../../public/terms.js';
 import { dedupeSongs } from '../../public/sources.js';
 
 export const ADAPTERS = { audius, jamendo, openverse, archive, commons, freesound };
@@ -33,7 +33,7 @@ export async function syncResting() {
 export const enabledSources = (env, use) => Object.values(ADAPTERS).filter((a) => a.enabled(env, use) && !isResting(a.id)).map((a) => a.id);
 
 // 공식 API에 어떤 앱인지 밝힘. Wikimedia 규칙에 따라 연락할 수 있는 주소를 포함
-export const USER_AGENT = 'WaveRoom/6.3 (https://music.churchoffire.workers.dev/; music player)';
+export const USER_AGENT = 'WaveRoom/6.4 (https://music.churchoffire.workers.dev/; music player)';
 
 // 소스별 분당 호출 제한 (서버 인스턴스마다 따로 셈)
 const used = new Map();
@@ -77,8 +77,9 @@ export async function runSource(id, env, use, job) {
 // 원문 검색이 먼저. 무드·장르로만 된 검색어면 영어 검색어 결과를 뒤에 덧붙임
 export async function searchSource(adapter, ctx, q) {
   const { words, named } = expandQuery(q);
-  const jobs = [adapter.search(ctx, q)];
-  if (words.length && !named && /[가-힣]/.test(q)) jobs.push(adapter.keywords(ctx, words));
+  const jobs = [adapter.search(ctx, q)], hymn = hymnTitle(q);
+  if (hymn) jobs.push(adapter.search(ctx, hymn));
+  if (!hymn && words.length && !named && /[가-힣]/.test(q)) jobs.push(adapter.keywords(ctx, words));
   const r = await Promise.allSettled(jobs.map((j) => Promise.resolve(j)));
   if (r.every((x) => x.status === 'rejected')) throw r[0].reason;
   return r.flatMap((x) => (x.status === 'fulfilled' ? x.value : []));

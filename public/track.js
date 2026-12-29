@@ -36,7 +36,7 @@ export function cleanTrack(t, { allowLocal = false } = {}) {
   // 표시 문구와 adFree는 받은 값을 믿지 않고 라이선스에서 다시 계산
   if (SITE[t.source]) Object.assign(out, licenseFields({ ...out, license: str(t.license, 80), licenseUrl: str(t.licenseUrl, 200) }, SITE[t.source]));
   if (strict && (!out.license || licenseOf(out)?.code === 'arr')) return null;
-  if (out.source === 'commons' && !['cc0','pd'].includes(licenseOf(out)?.code)) return null;
+  if (out.source === 'commons' && !['cc0','pd','by','by-sa'].includes(licenseOf(out)?.code)) return null;
   if (out.source === 'freesound' && (licenseOf(out)?.code !== 'cc0' || !/^\/previews\/[^?#]+\.mp3$/i.test(new URL(out.stream).pathname))) return null; // 새 소스는 라이선스가 분명한 곡만
   return out;
 }

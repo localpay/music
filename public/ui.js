@@ -72,7 +72,8 @@ const PATTERNS = {
   steps: (s) => range(8, (i) => `<path d="M${i * 14 - 20} 74v-${10 + (s % 4)}h14v-14h14v-14h14v-14h14v-14h14"/>`),
   dots: (s) => range(48, (i) => `<circle fill="currentColor" stroke="none" cx="${8 + (i % 8) * 12}" cy="${8 + Math.floor(i / 8) * 11}" r="${1 + ((s >>> (i % 13)) % 4) * 1.1}"/>`),
 };
-const KINDS = Object.keys(PATTERNS);
+const KINDS = Object.keys(PATTERNS); // 이름으로 고르는 표지용. 아래 glass는 찬양 믹스 전용
+PATTERNS.glass = () => range(4, (i) => `<path d="M${14 + i * 24} 78V30a10 14 0 0 1 20 0V78M${24 + i * 24} 16V78M${14 + i * 24} 46h20"/>`);
 const COLORS = [['#17405c', '#8fd0ff'], ['#a63a08', '#ffc46b'], ['#0f4a3c', '#83e6bd'], ['#0b4f5e', '#6fe5ee'], ['#2d2163', '#bdaaff'], ['#7a1230', '#ff9aa8'], ['#5a3b14', '#f0c98a'], ['#4c2440', '#efaed6']];
 const look = (id) => { const s = hash(id); return { bg: COLORS[s % COLORS.length][0], fg: COLORS[s % COLORS.length][1], art: KINDS[(s >>> 4) % KINDS.length] }; };
 export function cover(id, title, { bg, fg, art, mood } = look(id)) {
