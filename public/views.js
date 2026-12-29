@@ -179,6 +179,7 @@ let installer = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; });
 export const helpSheet = () => sheet('도움말 · 화면 잠금 재생 / Google Cast',
   h('h3',{textContent:'화면을 끄고 계속 듣기'}),
+  item('info','백그라운드 재생 진단 · 삼성 인터넷 설정',()=>hooks.backgroundHelp?.()),
   h('p',{textContent:'백그라운드 자동 전환을 켜면 정상 재생 중이던 YouTube 영상은 화면이 숨겨질 때 멈추고, 미리 예약한 허가된 대체 오디오 또는 큐의 다음 오디오로 재생을 요청해요. 일시정지 상태에서는 전환하지 않아요. 화면 잠금 외에 앱 또는 탭 전환도 포함돼요. 브라우저가 재생을 차단하면 화면을 켜고 다시 재생해야 해요.'}),
   h('p',{textContent:'동일곡 후보 보기에서 원본 및 라이선스를 확인한 뒤 “잠금 시 이 오디오로 전환 예약”을 누르면 현재 영상에 한해 해당 오디오를 처음부터 재생해요. 영상과 원래 큐는 보존되고, 예약은 현재 앱 방문 동안만 유지돼요. 예약이 없거나 유효하지 않으면 다음 오디오 곡으로 넘어가요. 이 모드와 잠금 재생 우선 모드는 동시에 사용하지 않아요.'}),
   h('p',{textContent:'검색의 ‘잠금 재생 우선’ 또는 미니 플레이어의 ‘화면 끄고 듣기’를 켜면 재생목록에서 오디오 곡을 먼저 선택하고 YouTube 영상은 자동 다음 곡에서 제외해요. YouTube 곡을 직접 고르면 공식 앱 또는 허가된 동일곡 후보를 선택할 수 있어요. 모드 설정은 이 기기에 저장돼요.'}),
@@ -207,7 +208,7 @@ const useSheet = () => sheet('음원 이용 방식', h('p', { textContent: '상�
     S.use = k; keep('use'); setUse(k); turn += 1; making = null; S.daily = S.weekly = null; keep('daily'); keep('weekly');
     note(`${name} 모드로 바꿨어요.`); hooks.syncSources?.().then(render);
   }, k === S.use)));
-const settings = () => sheet('설정',item(S.autoBackground?'check':'tune','백그라운드 자동 전환: '+(S.autoBackground?'켜짐':'꺼짐'),()=>{if(P.setAutoBackground(!S.autoBackground)){note('백그라운드 자동 전환 '+(S.autoBackground?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.autoBackground),item(S.lockMode?'check':'tune','잠금 재생 우선: '+(S.lockMode?'켜짐':'꺼짐'),()=>{if(P.setLockMode(!S.lockMode)){note('잠금 재생 우선 '+(S.lockMode?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.lockMode), item('mic','음성·텍스트 명령',()=>hooks.voiceCommands?.()),item('cast','즐겨 쓰는 스피커 관리',()=>hooks.speakerSettings?.()), item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
+const settings = () => sheet('설정',item('info','백그라운드 재생 진단',()=>hooks.backgroundHelp?.()),item(S.autoBackground?'check':'tune','백그라운드 자동 전환: '+(S.autoBackground?'켜짐':'꺼짐'),()=>{if(P.setAutoBackground(!S.autoBackground)){note('백그라운드 자동 전환 '+(S.autoBackground?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.autoBackground),item(S.lockMode?'check':'tune','잠금 재생 우선: '+(S.lockMode?'켜짐':'꺼짐'),()=>{if(P.setLockMode(!S.lockMode)){note('잠금 재생 우선 '+(S.lockMode?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.lockMode), item('mic','음성·텍스트 명령',()=>hooks.voiceCommands?.()),item('cast','즐겨 쓰는 스피커 관리',()=>hooks.speakerSettings?.()), item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
   installer && item('plus', '홈 화면에 앱 설치', () => { installer.prompt(); installer = null; }), item('info', '도움말 · 화면 잠금 재생 / Nest Mini', () => setTimeout(helpSheet)));
 
 /* ---------- 순서 바꾸기: 끌거나 키보드 위아래 ---------- */

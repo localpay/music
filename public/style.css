@@ -351,3 +351,13 @@ body.ytmusic.choosing.has .setup .bar{bottom:calc(116px + var(--safe))}
 #lock-dock #mini-auto-switch[aria-pressed=true],#now-auto-switch[aria-pressed=true]{color:#b8d8c8}
 #now-auto-switch{width:100%;min-height:44px;margin-top:6px;justify-content:center}
 @media(max-width:359px){#lock-dock button,#lock-dock a{font-size:11px;padding:4px 5px}}
+
+/* 수동 재생 환경 진단 */
+#now-bg-diagnostic{width:100%;margin-top:6px;min-height:44px;justify-content:center}
+.background-diagnostic{display:grid;gap:10px}
+.background-diagnostic section{display:grid;gap:8px;background:var(--s2);border-radius:12px;padding:12px}
+.background-diagnostic ol{margin:0;padding-left:22px;line-height:1.6;color:var(--ink)}
+.background-diagnostic .btn{width:100%;min-height:48px;justify-content:center;text-align:center;white-space:normal}
+.background-diagnostic a{color:var(--ink);text-decoration:underline}
+#bg-probe-status{padding:12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);line-height:1.5}
+#bg-probe-status[data-phase=observed]{color:#b8d8c8}

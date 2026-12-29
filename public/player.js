@@ -5,6 +5,7 @@ import { allowedFor } from './license.js';
 import { createEngine } from './engine.js';
 import { isYouTubeMusicTrack, youtubeMusicPosition, youtubeMusicUrl } from './youtube-music.js';
 import { createMediaControls, isPageHidden, nextBackgroundIndex, isDirectAudio } from './background.js';
+import { createPlaybackProbe } from './playback-diagnostic.js';
 import { matchAlternatives } from './alternatives.js';
 import { cleanTrack } from './track.js';
 import { createCastSender } from './cast-sender.js';
@@ -152,6 +153,17 @@ const media=createMediaControls({on:{
   relativeSeek:delta=>seek(engine.position()+delta),seek:p=>seek(p)
 }});
 export const mediaSessionSupported=()=>media.supported;
+const playbackProbe=createPlaybackProbe();let probeSeek=0;
+function probeSnapshot(){
+  const t=current(),loaded=engine.loaded();
+  const direct=Boolean(t&&loaded===t&&isDirectAudio(t)&&engine.isAudio()&&!R.room&&!cast.status().connected&&!cast.status().ending&&!castLeaving);
+  return {id:t?uid(t):'',revision:revision+':'+probeSeek,rate:t?.source==='podcast'?S.rate:1,direct,
+    playing:direct&&S.playing&&!S.waiting,position:direct?engine.position():null,duration:direct?engine.duration():null};
+}
+export const playbackProbeStatus=()=>playbackProbe.status();
+export function beginPlaybackProbe(){if(isPageHidden())return playbackProbe.status();return playbackProbe.begin(probeSnapshot());}
+export const cancelPlaybackProbe=()=>playbackProbe.cancel();
+
 export function syncMedia(force=false){
   const t=current(), loaded=engine.loaded();
   const active=!!(t&&loaded&&uid(t)===uid(loaded)&&(engine.isAudio()||engine.isCast()));
@@ -178,6 +190,7 @@ export function checkpoint(force=false){
   }
 }
 export function onBackground(reason='visibilitychange'){
+  playbackProbe.hidden(probeSnapshot(),reason);
   const t=current();
   if(t?.source==='youtube' && !engine.isCast()){
     // Only confirmed, actively playing video is eligible. A user pause or
@@ -219,6 +232,7 @@ export function onBackground(reason='visibilitychange'){
   // Native audio and Cast remain untouched. Never force playback on resume.
 }
 export function onForeground(){
+  playbackProbe.visible(probeSnapshot());
   syncMedia(true);hooks.paint();
   if(backgroundNotice){note(backgroundNotice);backgroundNotice='';}
 }
@@ -496,6 +510,7 @@ export function pause() {
 export const isOn = () => S.playing || (S.want && (current()?.source === 'youtube' || S.waiting));
 export const toggle = () => (isOn() ? pause() : resume());
 export function seek(p) {
+  probeSeek++;
   const d = engine.duration();
   p = Math.max(0, d ? Math.min(d, p) : p);
   engine.seek(p);checkpoint(true);syncMedia(true);
@@ -549,7 +564,7 @@ export function removeDupes() {
 }
 export function setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); S.muted = false; engine.setVolume(S.volume); if(!engine.isCast()) keep('volume'); notify(); }
 export function mute() { S.muted = !S.muted; engine.setVolume(S.volume,S.muted); notify(); }
-export function setRate(r) { S.rate = r; engine.setRate(r); keep('rate'); syncMedia(true);notify(); }
+export function setRate(r) { probeSeek++;S.rate = r; engine.setRate(r); keep('rate'); syncMedia(true);notify(); }
 export const repeatMode = () => (R.room ? R.state?.repeat || 'off' : S.repeat);
 export function flipShuffle() {
   if (R.room) { R.room.send({ t: 'shuffle' }); return note('남은 곡을 섞었어요.'); }

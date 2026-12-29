@@ -197,8 +197,39 @@ function paintYouTubeMusic(t){
   }
   for(const id of ['mini-yt-music','now-yt-music','yt-music-web','yt-music-find'])wireYouTubeMusic($(id),t,{web:id==='yt-music-web',find:id==='yt-music-find'});
 }
+function updatePlaybackDiagnostic(){
+  const status=$('bg-probe-status');if(!status||!$('dlg').open)return;
+  const r=P.playbackProbeStatus();
+  status.textContent=r.message+(Number.isFinite(r.elapsed)?' · 숨김 '+r.elapsed+'초 / 재생 위치 증가 '+r.progress+'초':'');
+  status.dataset.phase=r.phase;
+  $('bg-probe-start').disabled=['waiting','hidden'].includes(r.phase);
+  $('bg-probe-cancel').hidden=!['waiting','hidden'].includes(r.phase);
+}
+function playbackDiagnostic(){
+  const browser=browserDetails(),t=current();
+  const context=browser.name+(browser.standalone?' · 홈 화면 설치 앱':' · 브라우저')+' · 잠금화면 조작 API '+(P.mediaSessionSupported()?'지원':'확인되지 않음');
+  sheet('백그라운드 재생 진단',
+    h('div',{className:'background-diagnostic'},
+      h('b',{textContent:'재생 환경'}),h('p',{textContent:context}),
+      h('p',{textContent:'현재 음원: '+(t?t.title+' · '+(SOURCES[t.source]?.name||'오디오'):'선택하지 않음')}),
+      browser.android&&h('section',{},
+        h('h3',{textContent:'삼성 인터넷에서 듣는 경우'}),
+        h('ol',{},...['삼성 인터넷 실행 → 오른쪽 아래 ☰ → 설정','유용한 기능 → 백그라운드 재생','켜짐 선택 후 웨이브룸으로 돌아가기'].map(text=>h('li',{textContent:text}))),
+        h('p',{textContent:'이 설정은 지원하는 사이트의 공개 오디오 재생에 적용돼요. 웨이브룸은 설정값을 읽거나 대신 변경할 수 없어요. 설치 앱의 동작은 설치에 사용한 브라우저에 따라 달라요.'}),
+        h('a',{href:'https://www.samsung.com/us/support/troubleshoot/TSG10010305/',target:'_blank',rel:'noopener',textContent:'삼성 공식 안내'})),
+      h('h3',{textContent:'실제 잠금 재생 확인'}),
+      h('p',{textContent:'Audius·Jamendo 등 허가된 직접 오디오, 팟캐스트 또는 내 파일을 재생 중일 때만 진단할 수 있어요. YouTube 공식 영상은 제외합니다.'}),
+      h('p',{id:'bg-probe-status',role:'status','aria-live':'polite',textContent:''}),
+      h('button',{id:'bg-probe-start',className:'btn',type:'button',textContent:'10초 잠금 재생 진단 시작',onclick:()=>{P.beginPlaybackProbe();updatePlaybackDiagnostic();}}),
+      h('button',{id:'bg-probe-cancel',className:'btn alt',type:'button',textContent:'진단 취소',hidden:true,onclick:()=>{P.cancelPlaybackProbe();updatePlaybackDiagnostic();}}),
+      h('p',{textContent:'진단은 재생 위치만 비교하며 음원을 새로 실행하지 않아요. 한 번의 관찰은 이후 재생을 보장하지 않습니다.'})));
+  updatePlaybackDiagnostic();
+}
+hooks.backgroundHelp=playbackDiagnostic;
+$('now-bg-diagnostic').onclick=playbackDiagnostic;
 function paint() {
   if(isPageHidden())return; // playback/session updates run in player.js even while locked
+  updatePlaybackDiagnostic();
   const t = current(), yt = t?.source === 'youtube', pod = t?.source === 'podcast', open = now();
   $('mini').hidden = !t;
   paintCast(t);
