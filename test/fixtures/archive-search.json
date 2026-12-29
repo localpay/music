@@ -1,0 +1,4 @@
+{"responseHeader":{"status":0},"response":{"numFound":3,"start":0,"docs":[
+{"identifier":"DWK123","licenseurl":"http://creativecommons.org/licenses/by-nc-nd/3.0/"},
+{"identifier":"wh028","licenseurl":"http://creativecommons.org/licenses/sampling+/1.0/"},
+{"identifier":"broken-item","licenseurl":"http://creativecommons.org/licenses/by-sa/3.0/"}]}}

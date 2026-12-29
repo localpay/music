@@ -1,1 +1,131 @@
-# music
+# 웨이브룸 (WaveRoom)
+
+광고 없는 음악을 먼저 들려주는 플레이어. Vanilla JavaScript와 Cloudflare Workers로 만들었고 빌드 과정이 없습니다.
+
+## v5에서 바뀐 것
+
+- **광고 없는 음원 소스 2개 확대**: Wikimedia Commons(명시적인 CC0/퍼블릭 도메인 오디오, 별도 키 없음)와 Freesound(CC0 음악·앰비언스 클립, 공식 MP3 미리듣기, API 키 필요).
+- **동일곡 후보 자동 탐색**: YouTube 곡을 선택하면 제목·아티스트·재생 길이(±3초)를 기준으로 Audius, Jamendo, Openverse, Internet Archive를 병렬 검색합니다. 명시적인 허용 라이선스를 표시한 곡만 후보로 표시합니다. 라이브·커버·리믹스 등의 표기는 제거하지 않으며, 라이선스 미표기·All rights reserved·길이 미상의 곡이나 Freesound 클립·Commons의 작곡가/업로더 표기는 동일곡 후보에서 제외합니다.
+- **후보 확인 및 선택**: 지금 재생 중 화면에서 후보 보기 → 제공처·라이선스·원본 확인 → 이 음원 재생. 사용자의 확인 없이는 자동으로 곡을 교체하지 않으며 동일 녹음임을 보증하지 않습니다. 같이 듣기에서는 기존 방 동작(곡 추가)을 유지합니다.
+- **YouTube 공식 플레이어 개선**: 영상 링크만 붙여넣을 때는 Data API 키를 설정하지 않아도 공식 IFrame 플레이어로 열 수 있습니다(곡 정보 자동 조회는 불가). 검색·재생목록 조회에는 여전히 Data API 키가 필요합니다. 자동재생 차단·오류 153·외부 재생 제한 안내 및 YouTube에서 열기 버튼을 추가했습니다. 광고 및 접근 제한은 그대로 적용됩니다.
+- 소스·플레이리스트 저장 키 및 Cloudflare Worker 이름은 기존과 동일합니다. PWA 셸 캐시를 갱신했습니다.
+
+## v4에서 바뀐 것
+
+- **광고 없는 음원 소스 추가**: Jamendo, Openverse, Internet Archive. 키가 없는 소스는 조용히 꺼지고 나머지는 그대로 동작합니다.
+- **검색**: 소스를 동시에 찾아 먼저 온 결과부터 보여 주고, 소스별 곡 수·필터·다시 시도, 중복 제거, 한국어 무드 검색어 넓히기를 지원합니다.
+- **라이선스**: 재생 화면과 곡 메뉴에서 출처와 라이선스를 확인할 수 있고, 설정에서 개인·비상업 모드와 상업 모드를 고를 수 있습니다.
+- **추천**: 새 소스를 섞되 한 소스는 절반, 한 아티스트는 두 곡까지만 담습니다. 곡이 모자라면 소스 상한만 풉니다.
+
+v3에서 이름을 소리창에서 웨이브룸으로 바꿨습니다. 저장 키와 Worker 이름(`sorichang`)은 그대로입니다. Worker 이름을 바꾸면 주소가 달라져 브라우저 기록과 Secret이 따라오지 않습니다.
+
+## 음원 소스 정책
+
+| 순위 | 소스 | 배지 | 키 | 라이선스 확인 | 상업 모드 |
+|---|---|---|---|---|---|
+| 1 | 내 파일 | 내 파일 | 없음 | 사용자 책임. 기기 밖으로 보내지 않음 | 그대로 |
+| 2 | Audius | 광고 없음 · Audius | 없음 | 곡별 `license`. 없으면 "라이선스 미표기"로 표시 | 상업 이용을 허용한 CC만 |
+| 3 | Jamendo | 광고 없음 · Jamendo | `JAMENDO_CLIENT_ID` | 곡별 `license_ccurl` | 꺼짐 (별도 계약 필요) |
+| 4 | Openverse | 광고 없음 · Openverse | `OPENVERSE_CLIENT_ID`, `OPENVERSE_CLIENT_SECRET` | 곡별 `license_url` | NC와 Jamendo 파일 제외 |
+| 5 | Internet Archive | 광고 없음 · Internet Archive | 없음 | 넷레이블 음반의 `licenseurl`. 불명확하면 제외 | NC 제외 |
+| 6 | Wikimedia Commons | 광고 없음 · 공개 음원 | 없음 | CC0/퍼블릭 도메인 명시된 파일만 | 사용 가능 |
+| 7 | Freesound 클립 | 광고 없음 · CC0 클립 | `FREESOUND_API_KEY` | CC0, 공식 MP3 미리듣기 | 꺼짐 (별도 계약 필요) |
+| 8 | 팟캐스트 | 팟캐스트 | 없음 | 제작자가 RSS로 공개한 오디오. 방송 안에 광고가 있을 수 있음 | 그대로 |
+| 9 | YouTube | YouTube 공식 재생 · 광고 나올 수 있음 | `FREESOUND_API_KEY` | [Freesound API 신청](https://freesound.org/apiv2/apply/)에서 비상업용 API 키를 발급받아 Secret으로 등록합니다. |
+| `YOUTUBE_API_KEY` | 공식 IFrame Player, 항상 200px 이상으로 표시 | 그대로 |
+
+- **ccMixter는 넣지 않았습니다.** API는 응답하지만 음원 파일을 다른 사이트에서 재생하면 403으로 거절합니다(2026-12-29 확인).
+- 음원은 브라우저가 원본 주소에서 직접 재생합니다. 이 서버는 오디오를 프록시하거나 저장하지 않습니다.
+- 새 소스의 음원 주소는 `*.storage.jamendo.com`, `upload.wikimedia.org`, `*.archive.org`, `cdn.freesound.org/previews/…mp3`만 통과합니다(`public/track.js`).
+- CSP의 `img-src`와 `media-src`는 v3부터 `https:`를 허용해 새로 넓히지 않았습니다. Audius의 분산 서버와 팟캐스트 제작자 서버는 주소가 정해져 있지 않아 더 좁히면 재생이 끊깁니다.
+- 홈과 추천은 YouTube를 쓰지 않습니다. YouTube는 "광고 없는 곡만 보기"를 끄거나, 링크를 붙여넣거나, 같이 듣는 친구가 담았을 때만 나옵니다. 광고 없는 곡이 0개일 때는 YouTube에 몇 개 있는지 개수만 확인합니다.
+- 광고 차단·스킵, 스트림 추출, 다운로드, 플레이어 숨기기, 인증·지역 제한 우회는 넣지 않습니다.
+
+공식 문서: [Commons Action API](https://www.mediawiki.org/wiki/API:Imageinfo), [Commons 라이선스 메타데이터](https://commons.wikimedia.org/wiki/Commons:Machine-readable_data), [Freesound API](https://freesound.org/docs/api/resources_apiv2.html), [Freesound API 약관](https://freesound.org/docs/api/terms_of_use.html), [YouTube IFrame Player](https://developers.google.com/youtube/iframe_api_reference), [Jamendo API](https://developer.jamendo.com/v3.0/tracks), [Jamendo API 약관](https://devportal.jamendo.com/api_terms_of_use), [Openverse 약관](https://docs.openverse.org/terms_of_service.html), [Internet Archive 개발자 문서](https://archive.org/developers/), [ccMixter Query API](https://ccmixter.org/query-api), [Wikimedia 파일 재사용](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia)
+
+## 로컬 실행
+
+Node.js 22 이상이 필요합니다.
+
+```
+npm install
+npm test
+npm run dev        # http://localhost:8787
+```
+
+키를 쓰려면 `.dev.vars.example`을 `.dev.vars`로 복사하고 값을 넣습니다. 키가 없어도 Audius, Internet Archive, Wikimedia Commons, 팟캐스트, 내 파일 및 YouTube 단일 영상 링크의 공식 IFrame 재생은 동작합니다(제공처 재생 제한 적용).
+
+## Cloudflare 배포
+
+1. GitHub 저장소에 이 폴더 **안의** 파일을 올립니다. `wrangler.jsonc`가 저장소 맨 위에 있어야 합니다.
+2. Cloudflare의 Workers & Pages에서 저장소를 가져옵니다. Worker 이름은 `sorichang`, 배포 명령은 `npx wrangler deploy`, 빌드 명령은 비워 둡니다.
+3. (선택) 아래 키를 Worker 설정의 변수 및 비밀에 **비밀(Secret)** 유형으로 추가합니다. GitHub에는 올리지 마세요.
+
+### API 키 발급
+
+| Secret 이름 | 발급 방법 |
+|---|---|
+| `JAMENDO_CLIENT_ID` | [devportal.jamendo.com](https://devportal.jamendo.com)에서 가입하고 앱을 만들면 Client ID가 나옵니다. 비상업 이용만 무료입니다. 광고나 수익이 있는 서비스라면 licensing@jamendo.com에 문의해야 합니다. |
+| `OPENVERSE_CLIENT_ID`, `OPENVERSE_CLIENT_SECRET` | 아래 명령을 한 번 실행하고, 받은 메일의 링크로 인증합니다. |
+| `FREESOUND_API_KEY` | [Freesound API 신청](https://freesound.org/apiv2/apply/)에서 비상업용 API 키를 발급받아 Secret으로 등록합니다. |
+| `YOUTUBE_API_KEY` | Google Cloud에서 *YouTube Data API v3*를 켜고 API 키를 만듭니다. |
+
+```
+curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
+  -H "Content-Type: application/json" \
+  -d '{"name":"내 웨이브룸 이름","description":"Personal music player","email":"내 메일"}'
+```
+
+터미널에서 등록하려면 `npx wrangler secret put JAMENDO_CLIENT_ID`처럼 이름마다 실행합니다. 터미널 배포는 `npx wrangler login`, `npm run deploy` 순서입니다. 키를 추가하면 다음에 앱을 열 때 그 소스가 자동으로 켜집니다.
+
+## 파일 역할
+
+| 파일 | 역할 |
+|---|---|
+| `public/app.js` | 시작점. 화면 이동, 재생 화면, 검색, 음성, 단축키 |
+| `public/player.js` | 재생 상태와 조작, 같이 듣기 |
+| `public/views.js` | 화면별 내용 |
+| `public/engine.js` | 소스별 재생기를 같은 인터페이스로 묶음 |
+| `public/sources.js` | 소스 우선순위, 배지, 오류 문구 |
+| `public/recommend.js`, `mixes.js` | 추천 계산, 시간대·활동·무드 설정 |
+| `public/taste.js` | 취향 고르기의 무드·장르, 저장 버전, 표시 조건 |
+| `public/alternatives.js` | 동일곡 후보의 라이선스·메타데이터 대조 및 병렬 탐색 |
+| `public/search-state.js` | 검색 개수 문구와 결과가 없을 때의 행동 |
+| `public/local-files.js` | 내 파일 |
+| `public/storage.js` | 저장 데이터 버전 관리, 플레이리스트 JSON |
+| `public/track.js` | 곡 데이터 검증 (서버와 공용) |
+| `public/data.js`, `podcast.js` | API 호출과 지난 결과 보관, 팟캐스트 변환 |
+| `public/room-client.js` | 재연결, 위치 오차 보정 |
+| `public/commands.js` | 음성 명령 |
+| `public/ui.js`, `style.css` | 공용 화면 도구, 디자인 |
+| `public/sw.js`, `_headers` | PWA 화면 캐시, 보안 헤더(CSP) |
+| `public/license.js` | 라이선스 해석, 이용 방식 판단 (서버와 공용) |
+| `public/terms.js` | 한국어 무드 검색어 → 영어 낱말 |
+| `src/sources/` | 소스 어댑터(audius, jamendo, openverse, archive, commons, freesound), 실행기(index), 장르 매핑표(genres) |
+| `src/worker.js` | 검색·추천 API, 요청 제한 |
+| `src/room.js` | 같이 듣기 방 (Durable Object) |
+
+## 단축키와 음성
+
+- `Space` 재생, `←` `→` 10초, `↑` `↓` 음량, `M` 음소거, `N` `P` 다음·이전, `/` 검색
+- "아이유 노래 틀어줘", "오늘의 추천 틀어줘", "경제 팟캐스트 틀어줘", "15초 뒤로", "30분 뒤에 꺼줘", "볼륨 50", "같이 듣기 시작"
+
+## 제한 사항
+
+- YouTube 공식 재생에서는 광고가 나올 수 있고, 검색은 기본 하루 100회입니다.
+- 모바일 브라우저에서는 백그라운드 재생이 제한될 수 있습니다. YouTube는 화면을 끄면 멈출 수 있습니다.
+- 내 파일은 기기 밖으로 업로드되지 않습니다. 그래서 같이 듣기에 담을 수 없고, 새로고침하면 다시 골라야 합니다. 같은 파일을 고르면 목록이 이어집니다.
+- m4a, ogg 재생 여부는 브라우저에 따라 다릅니다.
+- Jamendo, Openverse, Internet Archive는 인디·넷레이블 음악 중심이라 국내 인기곡은 거의 기대하기 어렵습니다. Commons는 공개 녹음·클래식 중심이며 Freesound는 음악 또는 앰비언스 클립(30~900초, 공식 미리듣기)입니다. 모든 상업 음원의 대체 곡을 찾을 수 있는 것은 아닙니다.
+- Commons의 파일 정보에는 길이가 누락될 수 있으며 브라우저에서 지원하는 오디오 코덱으로만 재생됩니다. 대체 후보의 제목/아티스트/길이는 제공처 메타데이터이며 권리 검증 또는 오디오 지문 대조가 아닙니다.
+- 신규 API는 자동 테스트에서 모의 공식 응답으로 검증했습니다. 실제 Cloudflare 배포 후 외부 API 응답, 키 활성화, 브라우저 기기별 재생을 별도로 확인하세요.
+- Openverse의 음악 결과는 수집 코드상 Jamendo 곡이라 Jamendo와 많이 겹칩니다. Jamendo 키를 먼저 등록하는 편이 효과가 큽니다.
+- 라이선스는 각 소스와 올린 사람이 적은 표시를 그대로 보여 줍니다. 정확성을 보증하지 않습니다.
+- 호출 한도: Jamendo 월 35,000회(비상업), Openverse 등록 키 기준 하루 10,000회(공개 코드의 기본값), Internet Archive는 공개된 고정 수치를 찾지 못했습니다.
+- Audius는 인디·해외 곡이 많아 국내 인기곡이 부족할 수 있습니다.
+- 비슷한 곡은 검색어 속 장르·무드 낱말로 추정합니다. 가수 이름만으로는 장르를 알 수 없어 고른 취향이나 시간대에 맞는 곡을 보여 줍니다.
+- 지난 결과는 곡 정보만 최대 24개 목록, 7일 동안 브라우저에 보관합니다. 음원은 보관하지 않습니다.
+- 좋아요, 플레이리스트, 재생 기록은 이 브라우저에만 저장됩니다. 옮기려면 JSON으로 내보내세요.
+- 오프라인에서는 앱 화면만 열립니다. 음원은 캐시하지 않습니다.
+- 요청 제한과 소스별 호출 제한은 서버 인스턴스마다 따로 셉니다. 공개 서비스로 크게 운영하면 Cloudflare의 Rate Limiting 규칙을 추가하세요.
+- 같이 듣기 방은 최대 20명, 100곡이며 모두 나가면 하루 뒤 지워집니다.

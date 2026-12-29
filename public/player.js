@@ -1,0 +1,334 @@
+// 재생 상태와 조작. 혼자 듣기와 같이 듣기가 같은 함수를 씁니다. 화면은 hooks로만 알립니다.
+import { $, h, ask, item, note, pickFiles, share, sheet } from './ui.js';
+import { api, refreshTracks, setUse } from './data.js';
+import { allowedFor } from './license.js';
+import { createEngine } from './engine.js';
+import { ACCEPT, addFiles, hasFile } from './local-files.js';
+import { connectRoom, driftAction } from './room-client.js';
+import { SOURCES, dedupe, errorText, uid } from './sources.js';
+import { migrate, newId, store } from './storage.js';
+import { readTaste } from './taste.js';
+
+migrate();
+export const hooks = { paint() {}, render() {}, go() {}, route: () => ({}) };
+
+const saved = store.get('session', null);
+export const S = {
+  queue: saved?.queue || [], index: saved?.index ?? -1, ctx: saved?.ctx || '', playing: false, want: false, waiting: false, errors: 0,
+  shuffle: store.get('shuffle', false), repeat: store.get('repeat', 'off'), volume: store.get('volume', 80), muted: false, rate: store.get('rate', 1),
+  adFree: store.get('adFree', true), likes: store.get('likes', []), history: store.get('history', []), playlists: store.get('playlists', []),
+  podPos: store.get('podPos', {}), recent: store.get('recent', []), me: store.get('me', null),
+  recs: store.get('recs', {}), daily: store.get('daily', null), weekly: store.get('weekly', null), activity: store.get('activity', null),
+  use: store.get('use', 'personal') === 'commercial' ? 'commercial' : 'personal', sources: store.get('sources', ['audius', 'archive', 'commons']),
+  taste: readTaste(store.get('taste', null)),
+};
+setUse(S.use);
+export const current = () => S.queue[S.index];
+export const slim = ({ desc, key, by, why, released, fresh, ...t }) => ({ ...t, savedAt: Date.now() });
+export const keep = (k) => { if (!store.set(k, S[k])) note('저장 공간이 부족해 기록을 저장하지 못했어요.', true); };
+const saveSession = () => { if (!R.room) store.set('session', { queue: S.queue.slice(0, 200).map(slim), index: S.index < 200 ? S.index : -1, ctx: S.ctx }); };
+
+// 듣던 위치: 새로고침한 뒤 이어 듣기에 사용
+let spot = store.get('sessionPos', null);
+export const savedPos = () => (current() && spot?.id === uid(current()) ? spot.pos : 0);
+export function savePos() {
+  if (R.room || !engine.loaded() || !current()) return;
+  spot = { id: uid(current()), pos: Math.floor(engine.position()) };
+  store.set('sessionPos', spot);
+}
+
+/* ---------- 재생 ---------- */
+let nudge, sleepTimer = null, sleepEnd = false;
+export const sleeping = () => Boolean(sleepTimer || sleepEnd);
+
+export const engine = createEngine($('audio'), {
+  state(on) {
+    S.playing = on; S.waiting = false;
+    if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); }
+    hooks.paint();
+  },
+  waiting() { S.waiting = true; hooks.paint(); },
+  ended() {
+    const t = current();
+    S.playing = false;
+    if (t?.source === 'podcast') { delete S.podPos[t.id]; keep('podPos'); }
+    if (sleepEnd) { sleepEnd = false; S.want = false; note('취침 타이머로 재생을 멈췄어요.'); return hooks.paint(); }
+    if (R.room) { R.room.send({ t: 'step', d: 1, key: R.key, ended: true }); return; }
+    if (S.repeat === 'one') { engine.seek(0); engine.play(); return; }
+    if (!S.shuffle && S.repeat === 'off' && S.index >= S.queue.length - 1) { S.want = false; return hooks.paint(); }
+    step(1, true);
+  },
+  error(code) {
+    const t = current();
+    // Jamendo 주소가 만료되었으면 새 주소를 받아 한 번만 다시 시도
+    if (t?.source === 'jamendo' && !t.fresh && navigator.onLine) {
+      t.fresh = true;
+      refreshTracks('jamendo', [t.id]).then(([n]) => { if (!n) throw new Error(); t.stream = n.stream; if (current() === t) engine.load(t, engine.position(), S.want); }).catch(() => { if (current() === t) failed(errorText(t.source, code, navigator.onLine)); });
+      return;
+    }
+    failed(errorText(current()?.source, code, navigator.onLine));
+  },
+  blocked() { S.want = false; hooks.paint(); note('브라우저가 자동재생을 막았어요. 재생 버튼을 한 번 눌러 주세요.'); },
+  scriptFail() { S.want = false; hooks.paint(); note('YouTube 플레이어를 불러오지 못했어요. 광고 없는 음원은 계속 들을 수 있어요.', true); },
+});
+function failed(text) {
+  S.playing = false; S.errors += 1;
+  note(text, true);
+  // 여러 곡이 연달아 실패하면 멈춤
+  if (R.room || !navigator.onLine || S.errors >= 3 || S.queue.length < 2) { S.want = false; return hooks.paint(); }
+  hooks.paint();
+  const t = current();
+  setTimeout(() => { if (current() === t && S.want && !S.playing) step(1, true); }, 1500);
+}
+function start(pos = 0, play = true, auto = false) {
+  const t = current();
+  if (!t) return;
+  clearTimeout(nudge);
+  S.playing = S.waiting = false; S.want = play;
+  if (!R.room) saveSession();
+  if (!allowedFor(t, S.use)) {
+    engine.stop();
+    return failed('상업 모드에서 쓸 수 없는 라이선스라 재생하지 않았어요.');
+  }
+  if (t.source === 'local' && !hasFile(t.id)) {
+    engine.stop();
+    if (auto) return failed('파일을 다시 골라야 하는 곡이라 다음 곡으로 넘어가요.');
+    S.want = false; hooks.paint();
+    return repick();
+  }
+  if (!pos && t.source === 'podcast' && !R.room) pos = S.podPos[t.id] || 0;
+  hooks.paint(); // 유튜브 창을 먼저 보이게 한 뒤 재생
+  engine.load(t, pos, play);
+  if (play && t.source === 'youtube') nudge = setTimeout(() => { if (!S.playing && S.want) note('재생이 안 되면 영상 창을 한 번 눌러 주세요.'); }, 4000);
+  if ('mediaSession' in navigator && t.source !== 'youtube') {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: S.ctx, artwork: [{ src: t.art || '/icon-512.png' }] });
+  }
+}
+function remember(t) {
+  if (!t || (S.history[0] && uid(S.history[0]) === uid(t))) return;
+  S.history = dedupe([slim(t), ...S.history]).slice(0, 100);
+  keep('history');
+}
+
+/* ---------- 내 파일 ---------- */
+export const chooseFiles = (play = true) => pickFiles(ACCEPT, true, (fs) => takeFiles(fs, play));
+export async function takeFiles(fs, play = true) {
+  note('파일을 읽는 중이에요.');
+  const { added, rejected } = await addFiles(fs);
+  if (rejected.length) note(`mp3, m4a, ogg, wav만 열 수 있어요. 뺀 파일: ${rejected.slice(0, 3).join(', ')}${rejected.length > 3 ? ` 외 ${rejected.length - 3}개` : ''}`, true);
+  else note(`${added.length}개 파일을 불러왔어요. 파일은 이 기기 밖으로 나가지 않아요.`);
+  if (!added.length) return;
+  const i = added.findIndex((t) => t.id === current()?.id);
+  if (!R.room && current()?.source === 'local' && !engine.loaded() && i >= 0) start(savedPos()); // 다시 고른 파일이면 그 곡부터
+  else if (play && !R.room) playList(added, 0, '내 파일');
+  hooks.paint(); hooks.render();
+}
+const repick = () => sheet('파일을 다시 골라 주세요', h('p', { textContent: '브라우저는 보안 때문에 새로고침한 뒤 기기의 파일을 스스로 열 수 없어요. 같은 파일을 고르면 이어서 들을 수 있어요.' }), item('file', '파일 고르기', () => chooseFiles(false)));
+
+/* ---------- 조작 ---------- */
+const shareable = (ts) => { const ok = ts.filter((t) => t.source !== 'local'); if (ok.length < ts.length) note('내 파일은 기기 밖으로 나가지 않아서 방에 담을 수 없어요.', true); return ok; };
+function roomAdd(tracks, next = false) {
+  const ok = shareable(tracks).slice(0, 50).map(slim);
+  if (ok.length && R.room.send({ t: 'add', tracks: ok, next }) && ok.length === tracks.length) note(ok.length === 1 ? `방에 담았어요: ${ok[0].title}` : `${ok.length}곡을 방에 담았어요.`);
+}
+export function playList(tracks, i = 0, ctx = '') {
+  if (!tracks[i]) return;
+  if (R.room) return roomAdd([tracks[i]]);
+  Object.assign(S, { queue: [...tracks], index: i, ctx, errors: 0 });
+  start();
+}
+export function replaceCurrent(t, original) {
+  if (R.room || current() !== original || !allowedFor(t, S.use)) return;
+  S.queue[S.index] = t; S.errors = 0; start(); hooks.render();
+}
+export function playAll(tracks, ctx) {
+  if (!tracks.length) return;
+  if (R.room) return roomAdd(tracks);
+  playList(tracks, S.shuffle ? Math.floor(Math.random() * tracks.length) : 0, ctx);
+}
+export function enqueue(t, next = false) {
+  if (R.room) return roomAdd([t], next);
+  if (!current()) return playList([t]);
+  S.queue.splice(next ? S.index + 1 : S.queue.length, 0, t);
+  saveSession();
+  note(next ? '다음 곡으로 넣었어요.' : '재생목록에 넣었어요.');
+  if (hooks.route().name === 'queue') hooks.render();
+}
+export function jump(i) { if (R.room) R.room.send({ t: 'play', key: S.queue[i].key }); else { S.index = i; S.errors = 0; start(); } }
+export function resume() {
+  if (!current()) return note('먼저 듣고 싶은 노래를 골라 주세요.');
+  if (!R.room && !engine.loaded()) return start(savedPos());
+  S.want = true; hooks.paint();
+  if (R.room) R.room.send({ t: 'set', key: R.key, playing: true });
+  engine.play();
+}
+export function pause() {
+  if (!current()) return;
+  S.want = false;
+  if (R.room) R.room.send({ t: 'set', key: R.key, playing: false, pos: engine.position() });
+  engine.pause(); hooks.paint();
+}
+export const isOn = () => S.playing || (S.want && current()?.source === 'youtube');
+export const toggle = () => (isOn() ? pause() : resume());
+export function seek(p) {
+  const d = engine.duration();
+  p = Math.max(0, d ? Math.min(d, p) : p);
+  engine.seek(p);
+  if (R.room) R.room.send({ t: 'set', key: R.key, pos: p });
+}
+export function step(d, auto = false) {
+  const n = S.queue.length;
+  if (!n) return;
+  if (d < 0 && engine.position() > 5) return seek(0);
+  if (R.room) return R.room.send({ t: 'step', d, key: R.key });
+  let i = (S.index + d + n) % n;
+  if (S.shuffle && n > 1) do { i = Math.floor(Math.random() * n); } while (i === S.index);
+  if (!auto) S.errors = 0;
+  S.index = i; start(0, true, auto);
+}
+export function removeAt(i) {
+  if (R.room) return R.room.send({ t: 'remove', key: S.queue[i].key });
+  const was = i === S.index;
+  S.queue.splice(i, 1);
+  if (i < S.index || (was && i >= S.queue.length)) S.index -= 1;
+  if (was) { if (current()) start(0, S.want); else { S.index = -1; S.want = S.playing = false; engine.stop(); } }
+  saveSession(); hooks.paint(); hooks.render();
+}
+export function moveTo(i, to) {
+  if (i === to || to < 0 || to >= S.queue.length) return;
+  if (R.room) R.room.send({ t: 'move', key: S.queue[i].key, to });
+  const cur = current();
+  S.queue.splice(to, 0, ...S.queue.splice(i, 1));
+  S.index = S.queue.indexOf(cur);
+  saveSession();
+}
+export function removeDupes() {
+  if (R.room) { R.room.send({ t: 'dedupe' }); return note('중복 곡을 뺐어요.'); }
+  const cur = current(), n = S.queue.length, id = cur && uid(cur);
+  S.queue = dedupe(S.queue.filter((t) => t === cur || uid(t) !== id));
+  S.index = S.queue.indexOf(cur);
+  note(n === S.queue.length ? '중복 곡이 없어요.' : `중복 ${n - S.queue.length}곡을 뺐어요.`);
+  saveSession(); hooks.render();
+}
+export function setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); S.muted = false; engine.setVolume(S.volume); keep('volume'); hooks.paint(); }
+export function mute() { S.muted = !S.muted; engine.setVolume(S.muted ? 0 : S.volume); hooks.paint(); }
+export function setRate(r) { S.rate = r; engine.setRate(r); keep('rate'); hooks.paint(); }
+export const repeatMode = () => (R.room ? R.state?.repeat || 'off' : S.repeat);
+export function flipShuffle() {
+  if (R.room) { R.room.send({ t: 'shuffle' }); return note('남은 곡을 섞었어요.'); }
+  S.shuffle = !S.shuffle; keep('shuffle'); hooks.paint(); note(`셔플을 ${S.shuffle ? '켰어요' : '껐어요'}.`);
+}
+export function flipRepeat() {
+  const m = { off: 'all', all: 'one', one: 'off' }[repeatMode()];
+  if (R.room) R.room.send({ t: 'repeat', mode: m }); else { S.repeat = m; keep('repeat'); hooks.paint(); }
+  note({ off: '반복을 껐어요.', all: '전체 반복을 켰어요.', one: '한 곡 반복을 켰어요.' }[m]);
+}
+export function setSleep(min) {
+  clearTimeout(sleepTimer); sleepTimer = null; sleepEnd = min === 'end';
+  if (min > 0) sleepTimer = setTimeout(() => { sleepTimer = null; S.want = false; engine.pause(); hooks.paint(); note('취침 타이머로 재생을 멈췄어요.'); }, min * 60000);
+  note(min === 'end' ? '이 곡이 끝나면 멈출게요.' : min ? `${min}분 뒤에 멈출게요.` : '취침 타이머를 껐어요.');
+  hooks.paint();
+}
+
+/* ---------- 좋아요와 플레이리스트 ---------- */
+export const liked = (t) => S.likes.some((l) => uid(l) === uid(t));
+export function like(t) {
+  if (!t) return;
+  const had = liked(t);
+  S.likes = had ? S.likes.filter((l) => uid(l) !== uid(t)) : [slim(t), ...S.likes];
+  keep('likes'); hooks.paint();
+  note(had ? '좋아요를 취소했어요.' : '좋아요에 담았어요.');
+  if (['liked', 'library'].includes(hooks.route().name)) hooks.render();
+}
+export const newPlaylist = (tracks = []) => ask('새 플레이리스트', [{ label: '이름', ph: '예: 주말 아침' }], '만들기', (name) => {
+  const p = { id: newId(), name, tracks: tracks.map(slim) };
+  S.playlists.unshift(p); keep('playlists');
+  if (tracks.length) { note(`"${name}"에 담았어요.`); if (hooks.route().name === 'library') hooks.render(); } else hooks.go(`#/playlist/${p.id}`);
+});
+export const addTo = (t) => sheet('플레이리스트에 담기', item('plus', '새 플레이리스트', () => newPlaylist([t])), S.playlists.map((p) => item('library', p.name, () => {
+  if (p.tracks.some((x) => uid(x) === uid(t))) return note('이미 담긴 곡이에요.');
+  p.tracks.push(slim(t)); keep('playlists'); note(`"${p.name}"에 담았어요.`);
+})));
+
+/* ---------- 같이 듣기 ---------- */
+export const R = { room: null, state: null, key: null, status: 'off' };
+let seq = -1, base = null, lastPos = 0, lastFix = 0;
+const expected = () => base.pos + (base.playing ? (performance.now() - base.at) / 1000 : 0);
+
+function applyRoom(r, delay) {
+  const first = !R.state;
+  R.state = r;
+  base = { pos: r.pos + (r.playing ? delay : 0), playing: r.playing, at: performance.now() };
+  S.queue = r.queue.map((q) => ({ ...q.track, key: q.key, by: q.by }));
+  S.index = r.queue.findIndex((q) => q.key === r.cur);
+  S.ctx = r.name;
+  if (r.cur !== R.key) {
+    R.key = r.cur;
+    if (current()) start(base.pos, r.playing); else { S.want = S.playing = false; engine.stop(); }
+  } else if (r.seq !== seq && current()) {
+    S.want = r.playing;
+    if (Math.abs(engine.position() - base.pos) > 2) engine.seek(base.pos);
+    if (r.playing && !S.playing) engine.play();
+    if (!r.playing && S.playing) engine.pause();
+  }
+  seq = r.seq;
+  hooks.paint();
+  if (first || (hooks.route().name === 'queue' && !hooks.dragging)) hooks.render();
+}
+// 5초마다 방의 위치와 비교해 작은 오차는 속도로, 큰 오차는 이동으로 맞춤
+setInterval(() => {
+  const p = engine.position(), moving = p !== lastPos;
+  lastPos = p;
+  if (!R.room || R.status !== 'on' || !base?.playing || !S.playing || !moving) return;
+  const d = engine.duration(), e = expected();
+  if (d && e > d - 3) return;
+  const a = driftAction(p - e, current().source);
+  if (a.seek && performance.now() - lastFix > 15000) { lastFix = performance.now(); engine.nudge(1); engine.seek(e); } else if (a.rate) engine.nudge(a.rate);
+}, 5000);
+
+export function enterRoom(code) {
+  leaveRoom(true);
+  engine.unlock();
+  Object.assign(S, { queue: [], index: -1, want: false, playing: false });
+  engine.stop(); engine.setRate(1);
+  R.status = 'retry';
+  store.set('lastRoom', { code, at: Date.now() });
+  R.room = connectRoom(code, S.me, {
+    onState: applyRoom,
+    onEvent(m) { note(`${m.name}님이 ${m.kind === 'join' ? '들어왔어요' : '나갔어요'}.`); },
+    onStatus(s) {
+      if (R.status === s) return;
+      R.status = s;
+      if (s === 'lost') note('방과 연결이 끊겼어요. 재생목록 화면에서 다시 연결해 주세요.', true);
+      if (s === 'kicked') { leaveRoom(true); note('요청이 너무 많아 방에서 나왔어요. 잠시 후 다시 참여해 주세요.', true); }
+      if (hooks.route().name === 'queue') hooks.render();
+    },
+  });
+  hooks.go('#/queue');
+}
+export function leaveRoom(silent) {
+  if (!R.room) return;
+  R.room.close();
+  Object.assign(R, { room: null, state: null, key: null, status: 'off' }); seq = -1; base = null;
+  S.queue = S.queue.map(({ key, by, ...t }) => t); S.ctx = '';
+  engine.setRate(S.rate);
+  if (!silent) { store.set('lastRoom', null); note('방에서 나왔어요. 듣던 곡은 계속 들을 수 있어요.'); }
+  hooks.paint(); hooks.render();
+}
+async function hostRoom(name) {
+  const carry = shareable(S.queue.slice(Math.max(0, S.index), Math.max(0, S.index) + 50)).map(slim);
+  try {
+    const { code } = await api('/api/room', { method: 'POST', body: JSON.stringify({ name }) });
+    enterRoom(code);
+    if (carry.length) { const wait = setInterval(() => { if (R.state) { clearInterval(wait); R.room.send({ t: 'add', tracks: carry }); } }, 100); setTimeout(() => clearInterval(wait), 8000); }
+  } catch (e) { note(e.message, true); }
+}
+async function joinRoom(code) { try { await api(`/api/room/${code}`); enterRoom(code); } catch (e) { note(e.message, true); } }
+const nick = () => ({ label: '내 이름', max: 12, value: S.me?.name, ph: '친구에게 보일 이름' });
+const setMe = (name) => { S.me = { name, color: S.me?.color ?? Math.floor(Math.random() * 8) }; keep('me'); };
+export const askHost = () => (R.room ? hooks.go('#/queue') : ask('같이 듣기 시작', [nick(), { label: '방 이름', max: 24, value: '함께 듣는 방' }], '방 만들기', (n, room) => { setMe(n); hostRoom(room); }, '듣던 목록을 친구와 이어서 들어요. 모두가 곡을 담고 순서를 바꿀 수 있어요.'));
+export const askJoin = (code = '') => ask('코드로 참여', [{ label: '방 코드 6자리', max: 6, value: code, caps: true }, nick()], '참여하기', (c, n) => { setMe(n); joinRoom(c.toUpperCase()); });
+export const invite = () => share(`웨이브룸 "${R.state?.name || '같이 듣기'}" 방에서 같이 들어요`, `${location.origin}/?room=${R.room.code}`);
+export const lastRoom = () => { const l = store.get('lastRoom', null); return !R.room && l && Date.now() - l.at < 864e5 ? l.code : null; };
+
+export const siteOf = (t) => SOURCES[t.source].site;
