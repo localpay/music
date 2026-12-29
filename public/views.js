@@ -305,7 +305,10 @@ function musicSection(q, ids, { all, ctx, onCount }) {
     const artists = [...new Map(merged.filter((t) => t.artist).map((t) => [t.artist, t.source]))].slice(0, 8);
     names.replaceChildren(...(artists.length > 1 ? artists.map(([a, s]) => h('a', { className: 'chip', href: `#/artist/${s}/${encodeURIComponent(a)}`, textContent: a })) : []));
     body.replaceChildren(...rows([...shown], ctx, () => ({ quick: true })).flat(3).filter(Boolean));
-    status.replaceChildren(...ids.filter((id) => state[id]?.text).map((id) => h('div', { className: 'stale', role: 'status' }, h('span', { textContent: `${SOURCES[id].name}: ${state[id].text}` }), state[id].retry && chip('다시 시도', () => load(id), { icon: 'refresh' }))));
+    // 안내 문구는 그대로, 실패한 소스는 한 줄로 모으고 버튼 하나로 함께 다시 시도
+    const failed = ids.filter((id) => state[id]?.retry), notes = ids.filter((id) => state[id]?.text && !state[id].retry);
+    const line = (text, retry) => h('div', { className: 'stale', role: 'status' }, h('span', { textContent: text }), retry && chip('다시 시도', retry, { icon: 'refresh' }));
+    status.replaceChildren(...notes.map((id) => line(state[id].text)), ...(failed.length ? [line(failed.length > 1 ? `${failed.map((id) => SOURCES[id].name).join(', ')} 결과를 불러오지 못했어요.` : state[failed[0]].text, () => { failed.forEach(load); draw(); })] : []));
     const waiting = ids.some((id) => state[id]?.wait);
     if (waiting && !shown.length) body.after(bones); else bones.remove();
     const counts = { plain: merged.filter(unlabeled).length };
@@ -316,8 +319,13 @@ function musicSection(q, ids, { all, ctx, onCount }) {
   function load(id) {
     const p = searchTracks(id, q);
     state[id] = { wait: true };
-    if (!p.done && p.stale) { got.set(id, p.stale); state[id].text = '지난번 결과를 먼저 보여 드려요.'; }
-    p.then((ts) => { got.set(id, ts); state[id] = {}; draw(); }, (e) => { state[id] = { text: e.message + (got.has(id) ? ' 지난번 결과를 보여 드려요.' : ''), retry: true }; draw(); });
+    if (!p.done && p.stale) { got.set(id, p.stale); state[id].text = `${SOURCES[id].name}: 지난번 결과를 먼저 보여 드려요.`; }
+    p.then((ts) => {
+      got.set(id, ts); state[id] = {};
+      // 전체 검색에서는 조용히 빼고, 그 소스만 골랐을 때는 이유를 알려 줌
+      if (ts.paused && !all) state[id].text = `${SOURCES[id].name}가 지금 서버 접속을 막고 있어 잠시 쉬고 있어요. 열리면 저절로 다시 켜져요.`;
+      draw();
+    }, (e) => { state[id] = { text: e.message + (got.has(id) ? ' 지난번 결과를 보여 드려요.' : ''), retry: true }; draw(); });
     return p;
   }
   ids.forEach(load);

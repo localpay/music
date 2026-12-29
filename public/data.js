@@ -13,6 +13,7 @@ export async function api(path, opt) {
   try { res = await fetch(path, opt); } catch (e) { throw new Error(e?.name === 'TimeoutError' ? '응답이 늦어 건너뛰었어요.' : '인터넷 연결을 확인해 주세요.'); }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(body.error || '불러오지 못했어요. 잠시 후 다시 시도해 주세요.'), { status: res.status });
+  if (body.paused) return Object.assign([], { paused: true }); // 상대 서버가 막아 잠시 쉬는 소스
   return body.tracks || body;
 }
 const memo = new Map();

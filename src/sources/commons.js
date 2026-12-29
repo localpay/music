@@ -21,13 +21,16 @@ export function convert(body) {
     }];
   });
 }
+const BUSY = /too-busy|ratelimited|maxlag|readonly/;
 async function search(ctx, q) {
   const terms = String(q).replace(/[^\p{L}\p{N}\s-]/gu, ' ').trim().slice(0, 100);
   if (!terms) return [];
   const u = new URL('https://commons.wikimedia.org/w/api.php');
   for (const [k,v] of Object.entries({ action:'query', format:'json', formatversion:'2', generator:'search', gsrnamespace:'6', gsrlimit:'30', gsrsearch:terms + ' music filetype:audio', prop:'imageinfo', iiprop:'url|mime|mediatype|metadata|extmetadata' })) u.searchParams.set(k,v);
-  const body = await ctx.get(u, { headers: { 'User-Agent': 'WaveRoom/5.0 (public-domain audio discovery; https://commons.wikimedia.org/)' } });
-  if (body.error) throw new Error('Commons API error');
+  let body = await ctx.get(u);
+  // 검색 서버가 잠깐 붐빌 때가 있어 한 번만 쉬었다가 다시 시도
+  if (BUSY.test(body.error?.code)) { await new Promise((r) => { setTimeout(r, 800); }); body = await ctx.get(u); }
+  if (body.error) throw Object.assign(new Error(`Commons API: ${body.error.code}`), { busy: BUSY.test(body.error.code) });
   return convert(body);
 }
 export default { id:'commons', name:'Wikimedia Commons', hosts:['commons.wikimedia.org'], timeout:7000, ttl:21600, perMinute:25,

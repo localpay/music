@@ -1,7 +1,7 @@
 // API 키를 브라우저에 노출하지 않기 위한 검색 서버 (Cloudflare Workers)
 import { MIXES, GENRES } from '../public/mixes.js';
 import { toEpisode, toShow, toTopShow, podcastUrl } from '../public/podcast.js';
-import { ADAPTERS, SourceError, enabledSources, runSource, searchSource } from './sources/index.js';
+import { ADAPTERS, SourceError, enabledSources, runSource, searchSource, syncResting } from './sources/index.js';
 import { canSuggestRemote, metadataSuggestions, suggestionSources } from '../public/suggestions.js';
 import { newCode, CODE } from './room.js';
 export { Room } from './room.js';
@@ -84,7 +84,7 @@ async function handle(url, env) {
   const genreOf = () => { const g = p.get('genre') || ''; if (g && !GENRES.includes(g)) throw new ApiError(400, '지원하지 않는 장르예요.'); return g; };
 
   switch (url.pathname) {
-    case '/api/sources': return { tracks: enabledSources(env, use), ttl: 0 };
+    case '/api/sources': await syncResting(); return { tracks: enabledSources(env, use), ttl: 0 };
     case '/api/suggestions': {
       const q = (p.get('q') || '').trim().slice(0, 100);
       if (!canSuggestRemote(q)) return { tracks: [], ttl: 0 };
@@ -201,8 +201,8 @@ export default {
     const hit = await cache.match(key);
     if (hit) return hit;
     try {
-      const { tracks, ttl = 0, disabled } = await handle(url, env);
-      const res = json(disabled ? { tracks, disabled } : { tracks }, 200, disabled ? 0 : ttl);
+      const { tracks, ttl = 0, disabled, paused } = await handle(url, env);
+      const res = json(paused ? { tracks, disabled, paused } : disabled ? { tracks, disabled } : { tracks }, 200, disabled ? 0 : ttl);
       if (ttl && !disabled) ctx.waitUntil(cache.put(key, res.clone())); // 소스마다 정한 시간만 재사용
       return res;
     } catch (e) {
