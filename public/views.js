@@ -191,7 +191,7 @@ export const helpSheet = () => sheet('도움말 · 화면 잠금 재생 / Google
   h('p',{textContent:'Cast 아이콘의 작은 노란 점은 연결 진단이 필요하다는 뜻입니다. 아이콘을 누르면 브라우저·곡·스피커 상태를 확인할 수 있어요. 삼성 인터넷에서 안 되면 Chrome에서 열어 보세요.'}),
   P.current?.() && P.castHint()!==P.cast.status().reason && h('p',{textContent:'현재 곡: '+P.castHint()}),
   h('p',{textContent:'1. 폰(권장: Android Chrome)과 Nest Mini를 같은 Wi-Fi에 연결하고 Google Home 앱에서 스피커 설정을 완료하세요.'}),
-  h('p',{textContent:'2. 공개 오디오 곡을 골라 미니 플레이어 또는 전체 재생 화면의 Cast 버튼을 눌러 스피커를 선택하세요. 화면의 재생·이동·음량 버튼으로 조작할 수 있어요.'}),
+  h('p',{textContent:'2. 공개 오디오 곡을 골라 미니 플레이어 또는 전체 재생 화면의 Cast 버튼을 눌러 스피커를 선택하세요. 연결된 Cast 버튼을 다시 누르면 스피커를 정지하고 같은 위치에서 휴대폰으로 이어 들어요. 일시정지 상태는 유지해요. 화면의 재생·이동·음량 버튼으로 조작할 수 있어요.'}),
   h('p',{textContent:'3. Cast가 안 되면 Google Home → 스피커 → 설정 → 오디오 → 페어링된 블루투스 기기에서 페어링 모드를 켜고 폰의 Bluetooth 설정에서 스피커를 연결하세요. 내 파일과 YouTube도 기존의 정상 재생 방식으로 들을 수 있어요.'}),
   h('p',{textContent:'“헤이 구글, 음악 틀어줘”의 기본 음악 서비스는 웨이브룸으로 변경할 수 없어요. Cast 중에는 같이 듣기 방·팟캐스트 배속을 지원하지 않으며, 브라우저를 닫으면 다음 곡 전송이 중단될 수 있어요.'}),
   h('h3',{textContent:'단축키와 잠금화면'}),

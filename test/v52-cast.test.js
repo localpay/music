@@ -57,10 +57,10 @@ test('Cast: 큐 건너뛰기, 반복, 방향, 셔플과 끝 처리',()=>{
   assert.equal(nextCastIndex(q,0,{auto:true,shuffle:true,random:()=>0}),3);
   assert.equal(nextCastIndex([yt,local],0,{repeat:'all'}),-1);
 });
-function fake({on={},noDevices=false,secure=true,ios=false,restored=null}={}) {
-  const ce=keys('CAST_STATE_CHANGED SESSION_STATE_CHANGED'), ss=keys('SESSION_STARTED SESSION_RESUMED SESSION_ENDED SESSION_START_FAILED SESSION_RESUME_FAILED SESSION_STARTING'), cs=keys('NO_DEVICES_AVAILABLE NOT_CONNECTED CONNECTING CONNECTED'), re=keys('IS_PAUSED_CHANGED PLAYER_STATE_CHANGED IS_MEDIA_LOADED_CHANGED MEDIA_INFO_CHANGED CURRENT_TIME_CHANGED DURATION_CHANGED CAN_SEEK_CHANGED IS_CONNECTED_CHANGED VOLUME_LEVEL_CHANGED IS_MUTED_CHANGED');
+function fake({on={},noDevices=false,secure=true,ios=false,restored=null,endMode='event',endTimeoutMs=8000,endPollMs=250}={}) {
+  const ce=keys('CAST_STATE_CHANGED SESSION_STATE_CHANGED'), ss=keys('NO_SESSION SESSION_STARTED SESSION_RESUMED SESSION_ENDING SESSION_ENDED SESSION_START_FAILED SESSION_RESUME_FAILED SESSION_STARTING'), cs=keys('NO_DEVICES_AVAILABLE NOT_CONNECTED CONNECTING CONNECTED'), re=keys('IS_PAUSED_CHANGED PLAYER_STATE_CHANGED IS_MEDIA_LOADED_CHANGED MEDIA_INFO_CHANGED CURRENT_TIME_CHANGED DURATION_CHANGED CAN_SEEK_CHANGED IS_CONNECTED_CHANGED VOLUME_LEVEL_CHANGED IS_MUTED_CHANGED');
   const cListeners={}, rListeners={}, calls=[], scripts=[];
-  let media=restored, connected=false, remote;
+  let media=restored, connected=false, remote, sessionState=ss.NO_SESSION;
   const session={getCastDevice:()=>({friendlyName:'Fixture Nest Mini',label:'fixture-receiver'}),getMediaSession:()=>media,async loadMedia(req){
     calls.push(['load',req]);
     const listeners=new Set();
@@ -70,11 +70,20 @@ function fake({on={},noDevices=false,secure=true,ios=false,restored=null}={}) {
     Object.assign(remote,{isPaused:!req.autoplay,isMediaLoaded:true,isConnected:true,duration:req.media.duration,currentTime:req.currentTime});
   }};
   const ctx={getCastState:()=>connected?cs.CONNECTED:noDevices?cs.NO_DEVICES_AVAILABLE:cs.NOT_CONNECTED,
-    setOptions(o){calls.push(['options',o]);},addEventListener(k,f){cListeners[k]=f;},getCurrentSession:()=>connected?session:null,
-    async requestSession(){if(noDevices)throw 'receiver_unavailable';connected=true;remote.isConnected=true;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_STARTED,session});},
-    endCurrentSession(stop){calls.push(['end',stop]);connected=false;remote.isConnected=false;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED});}
+    setOptions(o){calls.push(['options',o]);},addEventListener(k,f){cListeners[k]=f;},getCurrentSession:()=>connected?session:null,getSessionState:()=>sessionState,
+    async requestSession(){if(noDevices)throw 'receiver_unavailable';connected=true;sessionState=ss.SESSION_STARTED;remote.isConnected=true;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_STARTED,session});},
+    endCurrentSession(stop){
+      calls.push(['end',stop]);
+      if(endMode==='throw')throw new Error('Fixture end failure');
+      if(endMode==='delay'||endMode==='stuck'){sessionState=ss.SESSION_ENDING;return;}
+      finishEnd(endMode!=='silent');
+    }
   };
   const event=k=>rListeners[k]?.();
+  function finishEnd(emit=true){
+    connected=false;sessionState=ss.SESSION_ENDED;remote.isConnected=false;
+    if(emit)cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED,session});
+  }
   const fw={CastContext:{getInstance:()=>ctx},CastContextEventType:ce,SessionState:ss,CastState:cs,RemotePlayerEventType:re,
     RemotePlayer:class{constructor(){remote=this;Object.assign(this,{isConnected:false,isMediaLoaded:false,isPaused:true,canSeek:true,volumeLevel:.6,isMuted:false,currentTime:0});}},
     RemotePlayerController:class{addEventListener(k,f){rListeners[k]=f;}playOrPause(){calls.push(['toggle']);remote.isPaused=!remote.isPaused;media.playerState=remote.isPaused?'PAUSED':'PLAYING';media.update();}
@@ -85,9 +94,9 @@ function fake({on={},noDevices=false,secure=true,ios=false,restored=null}={}) {
     }};
   const win={isSecureContext:secure,navigator:{userAgent:ios?'iPhone':'Chrome'}};
   const doc={createElement:()=>({}),head:{append(s){scripts.push(s);}}};
-  const sender=createCastSender({win,doc,on});
+  const sender=createCastSender({win,doc,on,endTimeoutMs,endPollMs});
   function init(target=sender){target.init();win.cast={framework:fw};win.chrome={cast:base};win.__onGCastApiAvailable?.(true);}
-  return {sender,init,session,ctx,calls,scripts,win,doc,event,setNoDevices(v){noDevices=v;cListeners[ce.CAST_STATE_CHANGED]?.();},get media(){return media;},get remote(){return remote;},lose(){connected=false;remote.isConnected=false;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED});}};
+  return {sender,init,session,ctx,calls,scripts,win,doc,event,finishEnd,setEndMode(v){endMode=v;},lateEnd(){cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED});},setNoDevices(v){noDevices=v;cListeners[ce.CAST_STATE_CHANGED]?.();},get media(){return media;},get remote(){return remote;},lose(){finishEnd();}};
 }
 test('Cast: SDK 공식 주소, 기본 수신기, 기기 미발견 및 iOS/HTTP',async()=>{
   let f=fake({noDevices:true});f.init();assert.equal(f.scripts[0].src,CAST_SDK);
@@ -216,4 +225,91 @@ test('Cast: 실제 player.js 통합 - 재생중 넘기기, 한 번만 질문, �
   assert.equal(await P.castAction(),true);await P.cast.flush();
   assert.equal(P.castControl().action,'disconnect');assert.equal(f.media.media.contentId,a.stream);
   P.castAction();assert.equal(P.cast.status().connected,false);
+  // v5.7: same UI button both ways, direct disconnect without opening the diagnostic,
+  // preserve speaker's latest position and restore the phone's own volume.
+  P.setVolume(42);P.playList([a,b]);audio.currentTime=12;
+  assert.equal(await P.castAction(),true);await P.cast.flush();
+  assert.equal(f.media.pos,12);assert.equal(P.engine.isCast(),true);assert.equal(playing,false);
+  f.media.pos=88.5;f.remote.volumeLevel=.9;f.event('VOLUME_LEVEL_CHANGED');
+  f.setEndMode('delay');
+  assert.equal(P.castAction(),true);assert.equal(P.castControl().action,'busy');
+  assert.equal(P.castAction(),false);assert.equal(playing,false);assert.equal(diagnoses,2);
+  P.jump(1);assert.equal(P.current(),a);
+  f.finishEnd();listeners.loadedmetadata?.();
+  assert.equal(P.current(),a);assert.equal(P.engine.isCast(),false);assert.equal(playing,true);
+  assert.equal(audio.currentTime,88.5);assert.equal(P.S.volume,42);assert.equal(audio.volume,.42);
+  assert.equal(P.castControl().action,'connect');assert.equal(P.S.queue.length,2);
+  // Repeat with paused playback: both connection and return preserve paused state.
+  P.pause();audio.currentTime=26;f.setEndMode('silent');
+  assert.equal(await P.castAction(),true);await P.cast.flush();
+  assert.equal(f.media.pos,26);assert.equal(f.media.playerState,'PAUSED');
+  assert.equal(P.castAction(),true);listeners.loadedmetadata?.();
+  assert.equal(P.engine.isCast(),false);assert.equal(playing,false);assert.equal(audio.currentTime,26);
+  // A failed explicit disconnect leaves the current playback controllable.
+  P.resume();await P.castAction();await P.cast.flush();f.setEndMode('throw');
+  assert.equal(P.castAction(),false);assert.equal(P.castControl().action,'disconnect');
+  assert.equal(P.engine.isCast(),true);assert.equal(P.S.playing,true);assert.equal(playing,false);
+  f.setEndMode('event');P.castAction();assert.equal(playing,true);
+});
+
+test('Cast v5.7: no event but confirmed SDK end returns once, ignores late notification',async()=>{
+  const plans=[];const f=fake({endMode:'silent',on:{disconnected:(...x)=>plans.push(disconnectPlan(...x))}});
+  f.init();await f.sender.request();await f.sender.load(a,7,true);
+  f.media.pos=62.25;
+  assert.equal(f.sender.disconnect(),true);assert.equal(f.sender.status().ending,false);
+  assert.equal(f.sender.status().connected,false);assert.deepEqual(plans,[{track:a,position:62.25,autoplay:true}]);
+  f.lateEnd();assert.equal(plans.length,1);
+  await f.sender.request();f.lateEnd();
+  assert.equal(f.sender.status().connected,true);assert.equal(plans.length,1);
+  f.setEndMode('event');f.sender.disconnect();
+});
+test('Cast v5.7: waits for delayed receiver stop; duplicate taps and late events cannot double-play',async()=>{
+  const plans=[];const f=fake({endMode:'delay',on:{disconnected:(...x)=>plans.push(disconnectPlan(...x))}});
+  f.init();await f.sender.request();await f.sender.load(a,9,true);f.media.pos=33.75;
+  assert.equal(f.sender.disconnect(),true);
+  assert.equal(f.sender.disconnect(),false);assert.equal(f.sender.status().ending,true);
+  assert.equal(f.calls.filter(x=>x[0]==='end').length,1);
+  f.sender.refresh();assert.equal(plans.length,0);
+  f.media.pos=34.5;f.finishEnd();f.lateEnd();
+  assert.deepEqual(plans,[{track:a,position:33.75,autoplay:true}]);
+  assert.equal(f.sender.status().ending,false);
+});
+test('Cast v5.7: missed end event recovered by polling, without a second user gesture',async()=>{
+  const plans=[];const f=fake({endMode:'delay',endPollMs:5,endTimeoutMs:200,on:{disconnected:(...x)=>plans.push(disconnectPlan(...x))}});
+  f.init();await f.sender.request();await f.sender.load(a,10,true);
+  f.sender.disconnect();f.finishEnd(false);
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.deepEqual(plans,[{track:a,position:10,autoplay:true}]);
+  assert.equal(f.sender.status().connected,false);
+});
+test('Cast v5.7: stop timeout permits retry, and never falsely starts local audio',async()=>{
+  const plans=[],failures=[];const f=fake({endMode:'stuck',endTimeoutMs:15,endPollMs:5,on:{disconnected:(...x)=>plans.push(disconnectPlan(...x)),disconnectFailed:x=>failures.push(x)}});
+  f.init();await f.sender.request();await f.sender.load(a,12,true);
+  f.sender.disconnect();await new Promise(resolve=>setTimeout(resolve,60));
+  assert.equal(plans.length,0);assert.equal(failures.length,1);
+  assert.equal(f.sender.status().connected,true);assert.equal(f.sender.status().ending,false);
+  f.setEndMode('event');assert.equal(f.sender.disconnect(),true);assert.equal(plans.length,1);
+  assert.equal(plans[0].autoplay,true);
+});
+test('Cast v5.7: synchronous end failure preserves speaker and supports retry',async()=>{
+  const plans=[],failures=[];const f=fake({endMode:'throw',on:{disconnected:(...x)=>plans.push(disconnectPlan(...x)),disconnectFailed:x=>failures.push(x)}});
+  f.init();await f.sender.request();await f.sender.load(a,17,true);
+  assert.equal(f.sender.disconnect(),false);assert.equal(f.sender.status().ending,false);
+  assert.equal(f.sender.status().connected,true);assert.equal(failures.length,1);assert.equal(plans.length,0);
+  f.setEndMode('event');assert.equal(f.sender.disconnect(),true);assert.equal(plans[0].position,17);
+});
+test('Cast v5.7: both UI buttons use same toggle and expose active/transition states',()=>{
+  const app=readFileSync('public/app.js','utf8'),css=readFileSync('public/style.css','utf8'),sw=readFileSync('public/sw.js','utf8');
+  assert.match(app,/for\(const id of \['mini-cast','t-cast'\]\)/);
+  assert.match(app,/b.onclick=P.castAction/);
+  assert.match(app,/aria-busy/);assert.match(app,/Cast 버튼을 다시 누르면 휴대폰에서 이어 듣기/);
+  assert.match(css,/\.cast-btn\[data-cast-state=connected\]/);assert.match(sw,/shell-v13/);
+});
+
+test('Cast v5.7: pause or seek while waiting for handoff changes local intent without restarting receiver',async()=>{
+  const plans=[];const f=fake({endMode:'delay',on:{disconnected:(...x)=>plans.push(disconnectPlan(...x))}});
+  f.init();await f.sender.request();await f.sender.load(a,9,true);
+  f.sender.disconnect();f.sender.pause();f.sender.seek(21);
+  assert.equal(f.calls.filter(x=>x[0]==='toggle'||x[0]==='seek').length,0);
+  f.finishEnd();assert.deepEqual(plans,[{track:a,position:21,autoplay:false}]);
 });

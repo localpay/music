@@ -9,13 +9,14 @@ const ORIGIN='https://waveroom.fixture.invalid';
 const a={source:'audius',id:'Ab12',title:'Fixture piano audio',artist:'Fixture artist',duration:120,stream:'https://api.audius.co/v1/tracks/Ab12/stream?app_name=sorichang',license:'CC BY 4.0',licenseUrl:'https://creativecommons.org/licenses/by/4.0/'};
 const yt={source:'youtube',id:'12345678901',title:'Fixture official video',artist:'Fixture channel',duration:120};
 const sdk=`
-(()=>{let state='NO_DEVICES_AVAILABLE', session=null, listeners={}, loads=[], media=null, chooserCount=0;
+(()=>{let state='NO_DEVICES_AVAILABLE', session=null, listeners={}, loads=[], media=null, chooserCount=0,endCount=0,holdEnd=false;
 const keys=x=>Object.fromEntries(x.split(' ').map(k=>[k,k]));
 const s={getCastDevice:()=>({friendlyName:'Fixture Nest Mini',label:'fixture'}),getMediaSession:()=>media,async loadMedia(r){loads.push(r);media={media:r.media,playerState:r.autoplay?'PLAYING':'PAUSED',getEstimatedTime:()=>r.currentTime,addUpdateListener(){},removeUpdateListener(){}};}};
-const ctx={getCastState:()=>state,getCurrentSession:()=>session,setOptions(){},addEventListener(k,fn){listeners[k]=fn;},async requestSession(){chooserCount++;if(state==='NO_DEVICES_AVAILABLE')throw 'receiver_unavailable';session=s;state='CONNECTED';listeners.SESSION_STATE_CHANGED({sessionState:'SESSION_STARTED',session});},endCurrentSession(){session=null;state='NOT_CONNECTED';listeners.SESSION_STATE_CHANGED({sessionState:'SESSION_ENDED'});}};
+const ctx={getCastState:()=>state,getCurrentSession:()=>session,setOptions(){},addEventListener(k,fn){listeners[k]=fn;},async requestSession(){chooserCount++;if(state==='NO_DEVICES_AVAILABLE')throw 'receiver_unavailable';session=s;state='CONNECTED';listeners.SESSION_STATE_CHANGED({sessionState:'SESSION_STARTED',session});},endCurrentSession(){endCount++;if(!holdEnd)finishEnd();}};
+function finishEnd(){session=null;state='NOT_CONNECTED';listeners.SESSION_STATE_CHANGED({sessionState:'SESSION_ENDED'});}
 window.cast={framework:{CastContext:{getInstance:()=>ctx},CastState:keys('NO_DEVICES_AVAILABLE NOT_CONNECTED CONNECTING CONNECTED'),CastContextEventType:keys('CAST_STATE_CHANGED SESSION_STATE_CHANGED'),SessionState:keys('SESSION_STARTED SESSION_RESUMED SESSION_ENDED SESSION_STARTING SESSION_START_FAILED SESSION_RESUME_FAILED'),RemotePlayerEventType:{},RemotePlayer:class {constructor(){this.volumeLevel=.8;}},RemotePlayerController:class{}}};
 window.chrome=window.chrome||{};window.chrome.cast={isAvailable:true,AutoJoinPolicy:{TAB_AND_ORIGIN_SCOPED:'TAB_AND_ORIGIN_SCOPED'},Image:class{},media:{MediaInfo:class{constructor(contentId,contentType){Object.assign(this,{contentId,contentType});}},MusicTrackMediaMetadata:class{},LoadRequest:class{constructor(media){this.media=media;}},StreamType:{BUFFERED:'BUFFERED'},PlayerState:keys('PLAYING PAUSED BUFFERING IDLE'),IdleReason:keys('FINISHED CANCELLED INTERRUPTED ERROR')}};
-window.fixtureCast={found(){state='NOT_CONNECTED';listeners.CAST_STATE_CHANGED();},loads:()=>loads,chooserCount:()=>chooserCount};window.__onGCastApiAvailable(true);
+window.fixtureCast={found(){state='NOT_CONNECTED';listeners.CAST_STATE_CHANGED();},loads:()=>loads,chooserCount:()=>chooserCount,holdEnd(){holdEnd=true;},endCount:()=>endCount,finishEnd};window.__onGCastApiAvailable(true);
 })();`;
 function type(file){return ({'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'})[path.extname(file)]||'application/octet-stream';}
 async function open(browser,track,unsupported){
@@ -79,8 +80,17 @@ async function open(browser,track,unsupported){
     await p.waitForFunction(()=>window.fixtureCast.loads().length===1);
     assert.equal(await p.locator('#mini-cast').getAttribute('aria-pressed'),'true');
     assert.equal(await p.evaluate(()=>window.fixtureCast.loads()[0].media.contentId),a.stream);
+    await p.evaluate(()=>window.fixtureCast.holdEnd());
     await p.locator('#mini-cast').click();
+    await p.waitForFunction(()=>document.getElementById('mini-cast').getAttribute('aria-busy')==='true');
+    assert.equal(await p.locator('#mini-artist').innerText(),'휴대폰으로 가져오는 중…');
+    await p.locator('#mini-cast').click();
+    assert.equal(await p.evaluate(()=>window.fixtureCast.endCount()),1);
+    assert.equal(await p.evaluate(()=>window.fixtureCast.chooserCount()),2);
+    await p.evaluate(()=>window.fixtureCast.finishEnd());
+    await p.waitForFunction(()=>document.getElementById('mini-cast').dataset.castState==='ready');
     assert.equal(await p.locator('#mini-cast').getAttribute('aria-pressed'),'false');
+    assert.equal(await p.locator('#mini-cast').getAttribute('aria-busy'),'false');
     assert.deepEqual(errors,[]);
     await c.close();
     console.log('PASS Chrome UA + direct audio: missing device retry, live readiness, CAF load mock, disconnect');

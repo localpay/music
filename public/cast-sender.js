@@ -3,19 +3,21 @@ import { castRequestError } from './cast-ui.js';
 export const CAST_SDK = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
 export const RECEIVER_ID = 'CC1AD845';
 const noop = () => {};
-export function createCastSender({win=globalThis.window, doc=globalThis.document, on={}}={}) {
+export function createCastSender({win=globalThis.window, doc=globalThis.document, on={}, endTimeoutMs=8000, endPollMs=250}={}) {
   const emit=(name,...args)=>(on[name]||noop)(...args);
   let fw, api, context, remote, controller, session, media, mediaListener;
   let phase='loading', name='', device=null, reason='Cast 지원 여부를 확인 중이에요.', track=null, last={position:0,playing:false};
   let loading=false, generation=0, chain=Promise.resolve(), ending=null, loadIntent=null, started=false, ended=false;
-  let timer, script, sdkFailure='', requestError='', requestInFlight=false, attempt=0;
-  const status=()=>({phase,name,reason,connected:!!session,device:device?{...device}:null,sdkReady:!!context,sdkFailure,requestError});
+  let timer, endTimer, script, sdkFailure='', requestError='', requestInFlight=false, attempt=0;
+  const status=()=>({phase,name,reason,connected:!!session,ending:!!ending,device:device?{...device}:null,sdkReady:!!context,sdkFailure,requestError});
   function display(p,r='') { phase=p; reason=r; emit('availability',status()); }
   function availability() {
     if (!context) return;
+    if(ending && reconcileEnding())return;
     let state;
     try{state=context.getCastState();}catch{return display('unsupported','Cast 상태를 확인하지 못했어요. 새로고침해 주세요.');}
-    if (session) display('connected', name+' 연결됨');
+    if (ending) display('connected','휴대폰으로 가져오는 중…');
+    else if (session) display('connected', name+' 연결됨');
     else if(requestInFlight || state===fw.CastState.CONNECTING || state===fw.CastState.CONNECTED) display('connecting','스피커 연결 중…');
     else if (state===fw.CastState.NO_DEVICES_AVAILABLE) display('no-devices','같은 Wi-Fi에서 Cast 기기를 아직 찾지 못했어요.');
     else if(state===fw.CastState.NOT_CONNECTED) {if(phase==='no-devices')requestError='';display('ready','Cast 기기를 선택할 수 있어요.');}
@@ -82,7 +84,7 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
   }
   function connect(s,resumed=false) {
     if (!s || session===s) return;
-    session=s; ending=null; requestError=''; const receiver=s.getCastDevice();
+    clearTimeout(endTimer);session=s; ending=null; requestError=''; const receiver=s.getCastDevice();
     name=String(receiver?.friendlyName||'Cast 스피커');try{name=decodeURIComponent(name);}catch{}name=name.slice(0,120);
     device={name,label:String(receiver?.label||'').slice(0,256)};
     display('connected',name+' 연결됨');
@@ -92,7 +94,13 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
   function sessionEvent(e) {
     const st=fw.SessionState;
     if (e.sessionState===st.SESSION_STARTED || e.sessionState===st.SESSION_RESUMED) connect(e.session||context.getCurrentSession(),e.sessionState===st.SESSION_RESUMED);
-    else if (e.sessionState===st.SESSION_ENDED) disconnected();
+    else if (e.sessionState===st.SESSION_ENDED) {
+      if(e.session && session && e.session!==session)return;
+      // Ignore an unscoped late end notification after a new live session.
+      if(!e.session && !ending && session && context.getCurrentSession()===session &&
+         [st.SESSION_STARTED,st.SESSION_RESUMED].filter(Boolean).includes(context.getSessionState?.()))return;
+      disconnected();
+    }
     else if (e.sessionState===st.SESSION_START_FAILED || e.sessionState===st.SESSION_RESUME_FAILED) { availability(); emit('error','스피커에 연결하지 못했어요.'); }
     else if (e.sessionState===st.SESSION_STARTING) display('connecting','스피커 연결 중…');
   }
@@ -100,11 +108,50 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
     if (media && mediaListener) media.removeUpdateListener?.(mediaListener);
     media=null; mediaListener=null;
   }
-  function snapshot() { const pos=(!loading&&!ended&&media)?media.getEstimatedTime?.():null; return {...last,position:Number.isFinite(pos)?Math.max(0,pos):last.position,track}; }
+  function snapshot() {
+    let pos, playing=last.playing;
+    if(!loading&&!ended&&media){
+      try{pos=media.getEstimatedTime?.();}catch{}
+      if(media.playerState===api.media.PlayerState.PAUSED||media.playerState===api.media.PlayerState.IDLE)playing=false;
+      else if(media.playerState===api.media.PlayerState.PLAYING)playing=true;
+    }
+    return {position:Number.isFinite(pos)?Math.max(0,pos):last.position,playing,track};
+  }
+  // Reconcile missed SESSION_ENDED events against the official CAF session state.
+  // Do not start the phone while CAF still reports an in-progress disconnect.
+  function reconcileEnding(){
+    if(!ending||!session)return false;
+    try{
+      const st=fw.SessionState, sdkState=context.getSessionState?.();
+      if(st.SESSION_ENDING && sdkState===st.SESSION_ENDING)return false;
+      const current=context.getCurrentSession();
+      if(!current || (st.SESSION_ENDED && sdkState===st.SESSION_ENDED) ||
+         (st.NO_SESSION && sdkState===st.NO_SESSION)){
+        disconnected();return true;
+      }
+    }catch{}
+    return false;
+  }
+  function failEnding(intent){
+    if(ending!==intent)return;
+    clearTimeout(endTimer);ending=null;
+    // Resume status updates without falsely claiming a handoff or stopping playback.
+    try{
+      if(loading && track && !intent.suppress){load(track,last.position,last.playing);}
+      else if(track && !intent.suppress){const m=session?.getMediaSession();if(match(m)){bind(m);sync(m);}}
+    }catch{}
+    availability();
+    emit('disconnectFailed','스피커 연결 해제를 확인하지 못했어요. Cast 버튼을 다시 눌러 주세요.');
+  }
+  function watchEnding(intent){
+    if(ending!==intent||reconcileEnding())return;
+    if(Date.now()>=intent.deadline){failEnding(intent);return;}
+    endTimer=setTimeout(()=>watchEnding(intent),endPollMs);
+  }
   function disconnected() {
     if (!session) {availability(); return;}
     const old=ending?.snapshot||snapshot(), explicit=!!ending?.stop, suppress=!!ending?.suppress;
-    generation++; detachMedia(); session=null; track=null; loadIntent=null; loading=false; ended=false; ending=null; name=''; device=null;
+    clearTimeout(endTimer);generation++; detachMedia(); session=null; track=null; loadIntent=null; loading=false; ended=false; ending=null; name=''; device=null;
     availability();
     emit('disconnected',old,explicit,suppress);
   }
@@ -144,7 +191,8 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
     emit('state',last.playing,buffering);
   }
   function remoteEvent(key) {
-    if (!session || ending) return;
+    if(ending){if(key==='IS_CONNECTED_CHANGED')reconcileEnding();return;}
+    if (!session) return;
     if (key==='VOLUME_LEVEL_CHANGED' || key==='IS_MUTED_CHANGED') {
       emit('volume',Math.round((remote.volumeLevel??0)*100),Boolean(remote.isMuted)); return;
     }
@@ -197,13 +245,15 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
     return chain;
   }
   function playing(go) {
-    if (!session || !track || ending) return;
+    if(ending){if(ending.stop&&!ending.suppress)ending.snapshot={...ending.snapshot,playing:go};return;}
+    if (!session || !track) return;
     if (loading) {loadIntent={...loadIntent,go};last.playing=go;return;}
     if (ended || !media || !remote.isMediaLoaded) { if (go) load(track,ended && last.position>=Number(track.duration||Infinity)?0:last.position,true);return; }
     if (go===remote.isPaused) {last.playing=go;controller.playOrPause();}
   }
   function seek(pos) {
-    if (!session || !track || ending) return;
+    if(ending){if(ending.stop&&!ending.suppress)ending.snapshot={...ending.snapshot,position:pos};return;}
+    if (!session || !track) return;
     if (loading) {loadIntent={...loadIntent,pos};last.position=pos;return;}
     if (ended) {last.position=pos;return;}
     if (remote.canSeek) {remote.currentTime=pos;controller.seek();last.position=pos;}
@@ -230,9 +280,17 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
   }
   function disconnect({stopReceiver=true,suppress=false,override=null}={}) {
     if (!session || ending) return false;
-    ending={stop:stopReceiver,suppress,snapshot:override||snapshot()};
-    try {context.endCurrentSession(stopReceiver);return true;}
-    catch {ending=null;emit('error','연결 해제를 완료하지 못했어요. Chrome에서 Cast 연결을 해제해 주세요.');return false;}
+    const intent={stop:stopReceiver,suppress,snapshot:override||snapshot(),deadline:Date.now()+endTimeoutMs};
+    ending=intent;display('connected','휴대폰으로 가져오는 중…');
+    // A true stop ends playback on the receiver, not just the phone's control session.
+    try {
+      context.endCurrentSession(stopReceiver);
+      watchEnding(intent);
+      return true;
+    }catch {
+      if(ending!==intent||reconcileEnding())return true;
+      failEnding(intent);return false;
+    }
   }
   function volume(v,muted=false) {
     if (!session || ending) return;

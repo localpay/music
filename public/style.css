@@ -314,3 +314,8 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 .cast-diagnostic .btn[hidden]{display:none}
 .cast-diagnostic .item{text-align:left}
 
+
+/* v5.7: same Cast button toggles speaker/phone; a pending handoff is not a new connection. */
+.cast-btn[data-cast-state=connected]{color:#b6f8bb;background:#a8edb220;box-shadow:inset 0 0 0 1px #a8edb255;border-radius:12px}
+.cast-btn[aria-busy=true]{color:#ffd75e;opacity:.85}
+#cast-disconnect:disabled{opacity:.55}

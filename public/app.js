@@ -90,11 +90,14 @@ function paintCast(t) {
     const b=$(id);setIcon(b,'cast');b.disabled=false;b.dataset.castState=control.state;b.title=control.reason;
     b.setAttribute('aria-label',control.action==='help'?'Cast 연결 상태 및 해결 방법: '+control.reason:control.reason);
     b.setAttribute('aria-pressed',String(status.connected&&control.state==='connected'));
+    b.setAttribute('aria-busy',String(control.action==='busy'));
     b.onclick=P.castAction;
   }
-  $('cast-status').textContent=(status.connected?status.name+' · '+(engine.isCast()?'스피커에 연결됨':'연결 상태 확인'):control.reason)+(S.favoriteSpeaker?' · 즐겨찾기 '+S.favoriteSpeaker.name:'');
+  $('cast-status').textContent=(control.action==='busy'?control.reason:status.connected?status.name+' · '+(engine.isCast()?'Cast 버튼을 다시 누르면 휴대폰에서 이어 듣기':'연결 상태 확인'):control.reason)+(S.favoriteSpeaker?' · 즐겨찾기 '+S.favoriteSpeaker.name:'');
   $('cast-manage').onclick=speakerSheet;
   $('cast-disconnect').hidden=!status.connected;
+  $('cast-disconnect').disabled=control.action==='busy';
+  $('cast-disconnect').textContent=control.action==='busy'?'전환 중…':'휴대폰에서 듣기';
   $('cast-disconnect').onclick=P.stopCast;
   // The main icon can always disconnect, even if the next track is incompatible.
   $('mini-cast-disconnect').hidden=true;
@@ -125,7 +128,7 @@ function paint() {
   $('background-status').textContent=yt?'YouTube · 화면을 켠 상태에서 재생':engine.isCast()?'스피커 연결 · 화면을 잠가도 현재 곡 재생':isDirectAudio(t)?(P.mediaSessionSupported()?'화면 잠금 재생 · 잠금화면에서 조작':'화면 잠금 재생 · 잠금화면 조작은 브라우저에 따라 다름'):'';
   setImg($('mini-art'), artOf(t)); setImg($('now-art'), artOf(t));
   $('mini-title').textContent = $('now-title').textContent = t.title;
-  $('mini-artist').textContent = P.cast.status().connected ? P.cast.status().name+' · '+(S.waiting?'불러오는 중':S.playing?'스피커 재생':'연결됨') : S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name;
+  $('mini-artist').textContent = P.cast.status().ending ? '휴대폰으로 가져오는 중…' : P.cast.status().connected ? P.cast.status().name+' · Cast 버튼으로 폰 재생' : S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name;
   const a = $('now-artist');
   a.textContent = [t.artist, t.link && `${SOURCES[t.source].site}에서 보기`].filter(Boolean).join(' · ');
   if (t.link) a.href = t.link; else a.removeAttribute('href');
@@ -288,7 +291,7 @@ function castDiagnostic({t=current(),intent=null,target=null}={}){
   }});
   const box=h('div',{className:'cast-diagnostic'},h('div',{className:'cast-diag-card'},h('b',{textContent:'연결 상태 확인'}),h('p',{textContent:'브라우저: '+browser.name+mode}),h('p',{textContent:'선택한 곡: '+(t?.title||'없음')+' · '+source}),mediaLine,networkLine,intent?.expected&&h('p',{textContent:'요청한 스피커: '+intent.expected.name}),Boolean(R.room)&&h('p',{textContent:'같이 듣기 중에는 Cast를 연결할 수 없어요.'}),problem),
     primary,h('button',{className:'btn alt',type:'button',textContent:'연결 상태 다시 확인',onclick:()=>{P.cast.refresh({retry:true});updateCastDiagnostic();}}),
-    status.connected&&item('castOff','연결 해제',P.stopCast),
+    status.connected&&item('castOff','휴대폰에서 이어 듣기',P.stopCast),
     browser.android&&chromeIntent(location.origin)&&h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin),textContent:'Google Chrome에서 열기'}),
     h('button',{className:'btn alt',type:'button',textContent:'웨이브룸 주소 복사',onclick:copyWaveRoomAddress}),
     t&&!castTrackStatus(t,S.use).ok&&t.source!=='podcast'&&item('search','허가된 동일곡 후보 찾기',()=>openAlternatives(t,false,{castOnly:true,target})),
@@ -333,7 +336,7 @@ function speakerSheet(){
     current()&&item('cast',favorite?'즐겨 쓰는 스피커로 재생':'현재 곡 스피커로 보내기',()=>openCastIntent({target:favorite?{kind:'favorite'}:{kind:'speaker'},play:true})),
     current()&&recent&&(!favorite||!sameReceiver(recent,favorite))&&item('cast','최근 연결한 스피커로 재생',()=>openCastIntent({target:{kind:'recent'},play:true})),
     current()&&favorite&&item('cast','다른 스피커 선택',()=>{if(status.connected)return note('현재 연결을 해제한 후 기기를 선택해 주세요.');openCastIntent({target:{kind:'any'},play:true});}),
-    status.connected&&item('castOff','현재 스피커 연결 해제',P.stopCast),
+    status.connected&&item('castOff','휴대폰에서 이어 듣기',P.stopCast),
     h('p',{textContent:'스피커 이름과 식별 정보는 이 브라우저에만 저장됩니다. 신규 연결은 Google의 기기 선택 창에서 확인해야 해요.'}));
 }
 hooks.speakerSettings=speakerSheet;

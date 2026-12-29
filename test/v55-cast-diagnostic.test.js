@@ -30,13 +30,14 @@ test('Cast v5.5: media and SDK are independent; YouTube/local/unknown podcast ca
 test('Cast v5.5: ready only grants direct connect while every blocked state offers help',()=>{
   assert.equal(castControls(S('ready'),a).action,'connect');
   assert.equal(castControls(S('ready'),a,{room:true}).action,'help');
-  for(const phase of ['loading','unsupported','no-devices','connecting']){
+  for(const phase of ['loading','unsupported','no-devices']){
     const c=castControls(S(phase),a);assert.equal(c.action,'help');assert.equal(c.canChoose,phase==='no-devices');
   }
 });
 test('Cast v5.5: existing session can disconnect regardless of current media',()=>{
   for(const t of [a,yt,local,bad,null])assert.equal(castControls(S('connected'),t).action,'disconnect');
-  assert.equal(castControls(S('connected'),a,{leaving:true}).action,'help');
+  assert.equal(castControls(S('connected'),a,{leaving:true}).action,'busy');
+  assert.equal(castControls(S('connecting'),a).action,'busy');
   assert.equal(castControls(S('connected'),a,{rejected:true}).state,'help');
 });
 test('Cast v5.5: official request errors, no misleading success or cancellation error',()=>{
@@ -96,6 +97,6 @@ test('Cast v5.5: HTML icons not disabled; diagnostic click and cache-busted modu
   assert.match(app,/b\.disabled=false;b\.dataset\.castState/);
   assert.match(app,/Google Chrome에서 열기/);
   assert.match(app,/전송 가능한 공개 오디오 찾기/);
-  assert.match(sw,/sorichang-shell-v12/);
+  assert.match(sw,/sorichang-shell-v13/);
   assert.match(sw,/'\/cast-ui.js'/);
 });

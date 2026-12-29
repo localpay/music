@@ -22,11 +22,12 @@ export function castTrackStatus(t,use='personal'){
 }
 export function castControls(status,track,{use='personal',room=false,leaving=false,rejected=false}={}){
   const media=castTrackStatus(track,use);
-  if(leaving)return {action:'help',state:'waiting',reason:'스피커 연결을 해제하고 있어요.',media,canChoose:false};
-  if(status.connected)return {action:'disconnect',state:rejected?'help':'connected',reason:'연결 해제: '+(status.name||'Cast 스피커'),media,canChoose:false};
+  if(leaving||status.ending)return {action:'busy',state:'waiting',reason:'휴대폰으로 가져오는 중…',media,canChoose:false};
+  if(status.connected)return {action:'disconnect',state:rejected?'help':'connected',reason:rejected?'연결 해제: '+(status.name||'Cast 스피커'):'휴대폰에서 이어 듣기 · '+(status.name||'Cast 스피커'),media,canChoose:false};
   if(room)return {action:'help',state:'help',reason:'같이 듣기 방에서는 Cast를 사용할 수 없어요.',media,canChoose:false};
   if(!media.ok)return {action:'help',state:'help',reason:media.reason,media,canChoose:false};
   const canChoose=status.phase==='ready'||status.phase==='no-devices';
+  if(status.phase==='connecting')return {action:'busy',state:'waiting',reason:'스피커 연결 중…',media,canChoose:false};
   if(status.phase==='ready')return {action:'connect',state:'ready',reason:'Cast 기기 선택',media,canChoose};
   return {action:'help',state:['loading','connecting'].includes(status.phase)?'waiting':'help',reason:status.reason,media,canChoose};
 }

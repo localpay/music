@@ -123,10 +123,13 @@ export const cast = createCastSender({on:{
     if (!R.room && plan && current()===plan.track) {
       spot={id:uid(plan.track),pos:Math.floor(plan.position)};store.set('sessionPos',spot);
       if (!explicit) note('스피커 연결이 끊겼어요. 이 기기에서 재생 버튼을 눌러 이어 들을 수 있어요.',true);
-      start(plan.position,plan.autoplay);
+      // A zero position is intentional; do not substitute a stale podcast bookmark.
+      start(plan.position,plan.autoplay,false,1,true);
+      if(explicit)note(plan.autoplay?'휴대폰에서 이어 재생해요.':'휴대폰으로 가져왔어요. 재생 버튼을 눌러 이어 들으세요.');
     } else if (wasRemote) {S.playing=S.want=S.waiting=false;}
     notify();
   },
+  disconnectFailed(message) {castLeaving=false;note(message,true);notify();},
   state(playing,waiting) {
     if (!engine.isCast()) return;
     S.playing=playing;S.waiting=waiting;
@@ -216,13 +219,21 @@ export function requestCastIntent({tracks=null,index=0,ctx='',expected=null,play
   return cast.request({allowNoDevices:allowDiscovery}).then(ok=>{if(pendingCast===plan){pendingCast=null;if(!ok)note(cast.status().requestError||'스피커 선택을 완료하지 않았어요. 다시 시도해 주세요.');}return ok;});
 }
 export function castAction() {
+  // A refresh can complete a pending handoff; never reconnect on that same tap.
+  if(castLeaving||cast.status().ending){note('휴대폰으로 가져오는 중이에요.');return false;}
   cast.refresh();
   const control=castControl();
-  if(control.action==='disconnect'){castLeaving=true;if(!cast.disconnect())castLeaving=false;notify();return;}
+  if(control.action==='disconnect'){
+    castLeaving=true;
+    const ok=cast.disconnect(castRejected?{stopReceiver:false,suppress:true}:{});
+    if(!ok)castLeaving=false;
+    notify();return ok;
+  }
+  if(control.action==='busy'){note(control.reason);return false;}
   if(control.action==='connect')return requestCastIntent().then(ok=>{if(!ok&&cast.status().requestError)hooks.castRequestFailed?.();return ok;});
   hooks.castHelp?.();
 }
-export function stopCast() {if(cast.status().connected && !castLeaving) castAction();}
+export function stopCast() {if(cast.status().connected && !castLeaving)return castAction();return false;}
 function failed(text) {
   S.playing = S.waiting = false; S.errors += 1;
   note(text, true);
@@ -233,7 +244,7 @@ function failed(text) {
   const next=()=>{if(current()===t && S.want && !S.playing)step(1,true);};
   if(isPageHidden()&&engine.isAudio())queueMicrotask(next);else setTimeout(next,1500);
 }
-function start(pos = 0, play = true, auto = false, direction = 1) {
+function start(pos = 0, play = true, auto = false, direction = 1, exactPosition = false) {
   revision++;
   const t = current();
   if (!t) return;
@@ -270,7 +281,7 @@ function start(pos = 0, play = true, auto = false, direction = 1) {
     S.want = false; notify();
     return repick();
   }
-  if (!pos && t.source === 'podcast' && !R.room) pos = S.podPos[t.id] || 0;
+  if (!exactPosition && !pos && t.source === 'podcast' && !R.room) pos = S.podPos[t.id] || 0;
   // Keep the native media session registered across direct-audio track changes.
   // The video window still needs its foreground layout before an iframe load.
   if(t.source==='youtube')notify();
@@ -301,19 +312,23 @@ export async function takeFiles(fs, play = true) {
 const repick = () => sheet('파일을 다시 골라 주세요', h('p', { textContent: '브라우저는 보안 때문에 새로고침한 뒤 기기의 파일을 스스로 열 수 없어요. 같은 파일을 고르면 이어서 들을 수 있어요.' }), item('file', '파일 고르기', () => chooseFiles(false)));
 
 /* ---------- 조작 ---------- */
+function waitForCastReturn(){
+  if(!castLeaving&&!cast.status().ending)return false;
+  note('휴대폰으로 가져오는 중이에요. 전환 후 곡을 선택해 주세요.');return true;
+}
 const shareable = (ts) => { const ok = ts.filter((t) => t.source !== 'local'); if (ok.length < ts.length) note('내 파일은 기기 밖으로 나가지 않아서 방에 담을 수 없어요.', true); return ok; };
 function roomAdd(tracks, next = false) {
   const ok = shareable(tracks).slice(0, 50).map(slim);
   if (ok.length && R.room.send({ t: 'add', tracks: ok, next }) && ok.length === tracks.length) note(ok.length === 1 ? `방에 담았어요: ${ok[0].title}` : `${ok.length}곡을 방에 담았어요.`);
 }
 export function playList(tracks, i = 0, ctx = '') {
-  if (!tracks[i]) return;
+  if (!tracks[i]||waitForCastReturn()) return;
   if (R.room) return roomAdd([tracks[i]]);
   Object.assign(S, { queue: [...tracks], index: i, ctx, errors: 0 });
   start();
 }
 export function replaceCurrent(t, original) {
-  if (R.room || current() !== original || !allowedFor(t, S.use)) return;
+  if (R.room || current() !== original || !allowedFor(t, S.use)||waitForCastReturn()) return;
   S.queue[S.index] = t; S.errors = 0; start(); hooks.render();
 }
 export function playAll(tracks, ctx) {
@@ -329,7 +344,7 @@ export function enqueue(t, next = false) {
   note(next ? '다음 곡으로 넣었어요.' : '재생목록에 넣었어요.');
   if (hooks.route().name === 'queue') hooks.render();
 }
-export function jump(i) { if (R.room) R.room.send({ t: 'play', key: S.queue[i].key }); else { S.index = i; S.errors = 0; start(); } }
+export function jump(i) { if(waitForCastReturn())return; if (R.room) R.room.send({ t: 'play', key: S.queue[i].key }); else { S.index = i; S.errors = 0; start(); } }
 export function resume() {
   revision++;
   if (!current()) return note('먼저 듣고 싶은 노래를 골라 주세요.');
@@ -355,6 +370,7 @@ export function seek(p) {
   if (R.room) R.room.send({ t: 'set', key: R.key, pos: p });
 }
 export function step(d, auto = false) {
+  if(waitForCastReturn())return;
   const n = S.queue.length;
   if (!n) return;
   if (d < 0 && engine.position() > 5) return seek(0);
@@ -376,6 +392,7 @@ export function step(d, auto = false) {
 export function removeAt(i) {
   if (R.room) return R.room.send({ t: 'remove', key: S.queue[i].key });
   const was = i === S.index;
+  if(was&&waitForCastReturn())return;
   if(was)revision++;
   S.queue.splice(i, 1);
   if (i < S.index || (was && i >= S.queue.length)) S.index -= 1;
