@@ -264,3 +264,15 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 /* 동일곡 후보와 공식 YouTube 링크 */
 #alt-box{margin:12px 0;padding:10px 12px;border:1px solid #396a54;border-radius:10px;background:#182b23;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px}
 #alt-box[hidden]{display:none}#alt-status{flex-basis:100%;color:#b8d8c8}#alt-box button,#alt-box a{color:#9be6bf;border:1px solid #51745f;padding:6px 10px;border-radius:8px;background:transparent;font-size:12px}#alt-box button[hidden]{display:none}.alt-results{display:grid;gap:12px}.alt-choice{display:grid;gap:6px;padding:12px;border:1px solid #39463e;border-radius:10px}.alt-choice small,.alt-choice a{color:#9be6bf}
+
+/* 검색창 추천 목록: 기존 WaveRoom 다크 UI, 검색 영역에 앵커링. */
+.keyword-find{position:relative;isolation:isolate;z-index:6}
+.keyword-menu{position:absolute;top:calc(100% + 6px);left:0;right:0;background:var(--s1);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 28px #0009;padding:6px;overflow:auto;overscroll-behavior:contain;max-height:min(400px,48vh);max-height:min(400px,48dvh);touch-action:pan-y}
+.keyword-option{min-height:44px;display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;cursor:pointer;color:var(--ink);font-size:15px;line-height:1.45}
+.keyword-option[aria-selected=true],.keyword-option:hover{background:var(--s2)}
+.keyword-option[aria-selected=true]{box-shadow:inset 3px 0 var(--hot)}
+.keyword-option .ic{width:19px;height:19px;color:var(--soft)}
+.keyword-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.keyword-option small{font-size:11px;color:var(--soft);flex:none;white-space:nowrap}
+.keyword-a11y{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:400px){.keyword-option{padding:11px 8px;gap:8px}.keyword-option small{font-size:10px}}

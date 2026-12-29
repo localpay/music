@@ -52,6 +52,19 @@ export function soon(p, ms = 3500) {
   return q;
 }
 
+// 추천은 일반 검색 결과 캐시나 재생 기록에 저장하지 않고 짧은 메모리 캐시만 사용.
+const suggestMemo = new Map();
+export async function suggestKeywords(q, source='all', signal) {
+  const path=`/api/suggestions?source=${encodeURIComponent(source)}&q=${encodeURIComponent(q)}&use=${use}`;
+  const old=suggestMemo.get(path);
+  if(old&&Date.now()-old.at<180000)return old.data;
+  const data=await api(path,{signal});
+  if(!signal?.aborted&&Array.isArray(data)){
+    suggestMemo.set(path,{at:Date.now(),data});
+    if(suggestMemo.size>40)suggestMemo.delete(suggestMemo.keys().next().value);
+  }
+  return data;
+}
 export const searchTracks = (source, q) => cached(`/api/search?source=${source}&q=${encodeURIComponent(q)}`, LIMIT[source] && source);
 export const trending = (genre = '', time = 'week') => cached(`/api/trending?genre=${encodeURIComponent(genre)}&time=${time}`);
 export const underground = () => cached('/api/underground');

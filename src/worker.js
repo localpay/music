@@ -2,6 +2,7 @@
 import { MIXES, GENRES } from '../public/mixes.js';
 import { toEpisode, toShow, toTopShow, podcastUrl } from '../public/podcast.js';
 import { ADAPTERS, SourceError, enabledSources, runSource, searchSource } from './sources/index.js';
+import { canSuggestRemote, metadataSuggestions, suggestionSources } from '../public/suggestions.js';
 import { newCode, CODE } from './room.js';
 export { Room } from './room.js';
 
@@ -84,6 +85,17 @@ async function handle(url, env) {
 
   switch (url.pathname) {
     case '/api/sources': return { tracks: enabledSources(env, use), ttl: 0 };
+    case '/api/suggestions': {
+      const q = (p.get('q') || '').trim().slice(0, 100);
+      if (!canSuggestRemote(q)) return { tracks: [], ttl: 0 };
+      const ids = suggestionSources(source, enabledSources(env,use));
+      if (!ids.length) return { tracks: [], ttl: 0 };
+      // 공식 검색 어댑터를 재사용하고 곡명·아티스트 후보 문자열만 반환. YouTube는 호출하지 않음.
+      const results=await Promise.allSettled(ids.map(id=>runSource(id,env,use,(a,ctx)=>a.search(ctx,q))));
+      const valid=results.filter(r=>r.status==='fulfilled');
+      const tracks=metadataSuggestions(q,valid.flatMap(r=>r.value.tracks),12);
+      return { tracks, ttl: valid.length===ids.length ? 180 : 0 };
+    }
     case '/api/search': {
       const q = (p.get('q') || '').trim().slice(0, 100);
       if (!q) throw new ApiError(400, '검색어를 입력해 주세요.');
@@ -147,7 +159,7 @@ export function limited(kind, ip, now = Date.now()) {
   const k = `${kind}|${ip}`, h = hits.get(k);
   if (!h || now > h.until) { hits.set(k, { n: 1, until: now + 60000 }); return false; }
   h.n += 1;
-  return h.n > (kind === 'room' ? 6 : 240);
+  return h.n > (kind === 'room' ? 6 : kind === 'suggest' ? 30 : 240);
 }
 const tooMany = () => json({ error: '요청이 너무 많아요. 1분 뒤에 다시 시도해 주세요.' }, 429);
 
@@ -176,6 +188,7 @@ export default {
     const site = request.headers.get('sec-fetch-site');
     if (site && site !== 'same-origin') return json({ error: '허용되지 않은 요청이에요.' }, 403);
     if (limited('api', request.headers.get('cf-connecting-ip'))) return tooMany();
+    if (url.pathname === '/api/suggestions' && limited('suggest', request.headers.get('cf-connecting-ip'))) return tooMany();
     if (/^\/api\/room(\/|$)/.test(url.pathname)) return rooms(request, url, env);
     if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
 

@@ -1,14 +1,16 @@
 // 화면별 내용. 각 함수는 요소 목록을 돌려주고, 재생은 player.js에 맡깁니다.
 import { $, ask, artOf, cover, fmt, h, hash, ib, ic, item, note, pickFiles, saveFile, share, sheet, sky, total } from './ui.js';
-import { episodes, findShows, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchTracks, topShows, trending, underground } from './data.js';
+import { episodes, findShows, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchTracks, suggestKeywords, topShows, trending, underground } from './data.js';
 import { findLocal, forgetFile, hasFile, localTracks } from './local-files.js';
 import { ACTIVITIES, MIXES, daypart } from './mixes.js';
 import { genreName, logRecs, newest, orderMixes, pick, resumeOf, similarPlan, tasteOf, weekKey } from './recommend.js';
 import { searchOutcome } from './search-state.js';
-import { USES, licenseOf } from './license.js';
+import { searchBox } from './search-suggest-view.js';
+import { trackAllowedForSuggestion } from './suggestions.js';
+import { USES, licenseOf, allowedFor } from './license.js';
 import { MUSIC, SOURCES, badgeOf, balance, dedupe, dedupeSongs, isAdFree, isMusic, showBadges, uid, unlabeled } from './sources.js';
 import { MOODS, MOOD_COUNT, PICK_GENRES, makeTaste, shouldOnboard } from './taste.js';
-import { exportPlaylists, importPlaylists, newId, store } from './storage.js';
+import { exportPlaylists, importPlaylists, newId, store, freshCache } from './storage.js';
 import * as P from './player.js';
 import { R, S, current, engine, hooks, keep } from './player.js';
 
@@ -347,8 +349,13 @@ export const VIEWS = {
   search(source, q) {
     const kinds = [['all', '전체'], ['local', '내 파일'], ...S.sources.map((id) => [id, SOURCES[id].name]), ['podcast', '팟캐스트'], ...(S.adFree ? [] : [['youtube', 'YouTube']])];
     if (!kinds.some(([k]) => k === source)) source = 'all';
-    const input = h('input', { type: 'search', enterKeyHint: 'search', maxLength: 300, value: q || '', placeholder: '곡, 아티스트, 팟캐스트', 'aria-label': '검색어 또는 YouTube 링크', autocomplete: 'off' });
-    const form = h('form', { className: 'find', role: 'search', onsubmit: (e) => { e.preventDefault(); input.blur(); if (input.value.trim()) hooks.search(input.value, source); } }, input, h('button', { textContent: '검색' }));
+    const form = searchBox({value:q||'',source,enabled:S.sources,submit:text=>hooks.search(text,source),request:suggestKeywords,getLocal:()=>{
+      // 저장된 메타데이터만 읽으며 개인 라이브러리/최근 기록을 서버로 보내지 않음
+      const cached=Object.entries(freshCache(store.get('apiCache',{}))).flatMap(([key,v])=>v.data.map(t=>({...t,source:t.source||(key.startsWith('/api/podcasts')?'podcast':'')})));
+      const tracks=[...localTracks(),...S.likes.slice(0,1000),...S.history,...S.queue.slice(0,200),...S.playlists.slice(0,40).flatMap(p=>(p.tracks||[]).slice(0,50)),...cached]
+        .filter(t=>trackAllowedForSuggestion(t,{source,adFree:S.adFree,enabled:S.sources,allowed:t=>allowedFor(t,S.use)}));
+      return {recent:S.recent,tracks};
+    }});
     const flip = h('input', { type: 'checkbox', role: 'switch', checked: S.adFree, onchange: () => { S.adFree = flip.checked; keep('adFree'); if (!S.adFree) note('YouTube 곡도 함께 보여 드려요. 재생할 때 광고가 나올 수 있어요.'); render(); } });
     const out = [head('검색'), form, h('label', { className: 'switch' }, h('span', { textContent: '광고 없는 곡만 보기' }), flip),
       h('div', { className: 'seg', role: 'group', 'aria-label': '소스' }, kinds.map(([k, l]) => chip(l, () => go(`#/search/${k}${q ? `/${encodeURIComponent(q)}` : ''}`), { on: k === source })))];
