@@ -6,7 +6,7 @@ import { parseYouTubeLink } from './commands.js';
 import { parseVoiceCommand, searchVoiceTracks, findLicensedAlternative, resolveCastTarget, sameReceiver, recognitionText } from './voice.js';
 import { SOURCES, badgeOf, uid, unlabeled } from './sources.js';
 import { store } from './storage.js';
-import { castDescriptor } from './cast-policy.js';
+import { browserInfo, castTrackStatus, castControls, chromeIntent } from './cast-ui.js';
 import * as P from './player.js';
 import { bindPlaybackLifecycle, isPageHidden, isDirectAudio } from './background.js';
 import { R, S, current, engine, hooks, keep, seek, step } from './player.js';
@@ -85,19 +85,20 @@ async function openAlternatives(t,retry=false,options={}) {
 hooks.alternatives=openAlternatives;
 $('alt-open').onclick=()=>{const t=current();if(!t)return;if(altResult?.matches?.length)showAlternatives(t,altResult);else openAlternatives(t,Boolean(altResult));};
 function paintCast(t) {
-  const status=P.cast.status(), hint=P.castHint(t), enabled=P.castEnabled(t);
-  for (const id of ['mini-cast','t-cast']) {
-    const b=$(id);setIcon(b,'cast');b.disabled=!enabled;b.title=hint;
-    b.setAttribute('aria-label',status.connected?'Cast 연결 해제: '+status.name:'스피커로 전송: '+hint);
-    b.setAttribute('aria-pressed',status.connected);
+  const status=P.cast.status(), control=P.castControl(t);
+  for(const id of ['mini-cast','t-cast']){
+    const b=$(id);setIcon(b,'cast');b.disabled=false;b.dataset.castState=control.state;b.title=control.reason;
+    b.setAttribute('aria-label',control.action==='help'?'Cast 연결 상태 및 해결 방법: '+control.reason:control.reason);
+    b.setAttribute('aria-pressed',String(status.connected&&control.state==='connected'));
     b.onclick=P.castAction;
   }
-  $('cast-status').textContent=(status.connected?status.name+' · '+(enabled?'스피커에서 재생':hint):hint)+(S.favoriteSpeaker?' · 즐겨찾기 '+S.favoriteSpeaker.name:'');
+  $('cast-status').textContent=(status.connected?status.name+' · '+(engine.isCast()?'스피커에 연결됨':'연결 상태 확인'):control.reason)+(S.favoriteSpeaker?' · 즐겨찾기 '+S.favoriteSpeaker.name:'');
   $('cast-manage').onclick=speakerSheet;
   $('cast-disconnect').hidden=!status.connected;
   $('cast-disconnect').onclick=P.stopCast;
-  $('mini-cast-disconnect').hidden=!status.connected||enabled;
-  setIcon($('mini-cast-disconnect'),'castOff');$('mini-cast-disconnect').onclick=P.stopCast;
+  // The main icon can always disconnect, even if the next track is incompatible.
+  $('mini-cast-disconnect').hidden=true;
+  updateCastDiagnostic();
 }
 function paint() {
   if(isPageHidden())return; // playback/session updates run in player.js even while locked
@@ -250,10 +251,81 @@ async function search(q, source = 'all', play = false) {
 /* ========== 음성·텍스트 명령과 스피커 ========== */
 let voiceEpoch=0;
 const preferences=()=>({favorite:S.favoriteSpeaker,recent:S.recentSpeaker,connected:P.cast.status().device});
+let diagnostic=null;
+function browserDetails(){
+  return browserInfo(navigator,Boolean(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone));
+}
+function updateCastDiagnostic(){
+  if(!diagnostic||!diagnostic.box.isConnected||!$('dlg').open)return;
+  const {t,box,mediaLine,networkLine,primary,problem,intent}=diagnostic;
+  const status=P.cast.status(),changed=!intent?.tracks&&t!==current();
+  const state=castControls(status,t,{use:S.use,room:!!R.room});
+  mediaLine.textContent='현재 음원: '+(changed?'곡이 변경됐어요. 다시 확인해 주세요.':state.media.reason);
+  networkLine.textContent='Google Cast: '+status.reason;
+  problem.textContent=status.requestError||'';
+  problem.hidden=!status.requestError;
+  primary.hidden=!state.canChoose||changed||!state.media.ok||Boolean(R.room);
+  primary.textContent=status.phase==='no-devices'?'Google Cast 기기 선택 다시 시도':'Google Cast 기기 선택';
+  box.dataset.castState=state.state;
+}
+async function copyWaveRoomAddress(){
+  const url=location.origin+'/';
+  try{await navigator.clipboard.writeText(url);note('웨이브룸 주소를 복사했어요. Chrome 주소창에 붙여넣으세요.');}
+  catch{sheet('웨이브룸 주소',h('p',{textContent:'주소를 길게 눌러 복사한 뒤 Chrome 주소창에 붙여넣으세요.'}),h('input',{type:'url',value:url,readOnly:true,onclick:e=>e.target.select()}));}
+}
+function castDiagnostic({t=current(),intent=null,target=null}={}){
+  const browser=browserDetails(),status=P.cast.status();
+  const mode=browser.standalone?' · 홈 화면 앱':'';
+  const source=t?SOURCES[t.source]?.name||t.source:'선택 없음';
+  const mediaLine=h('p',{className:'cast-diag-line'}),networkLine=h('p',{className:'cast-diag-line','role':'status'}),problem=h('p',{className:'cast-diag-error',hidden:true});
+  const primary=h('button',{className:'btn',type:'button',hidden:true,onclick:()=>{
+    if(!intent?.tracks&&current()!==t)return castDiagnostic();
+    const st=P.cast.refresh(),control=castControls(st,t,{use:S.use,room:!!R.room});
+    if(!control.canChoose||!control.media.ok)return updateCastDiagnostic();
+    // Close the sheet and ask CAF directly from this real user gesture.
+    $('dlg').close();
+    P.requestCastIntent({...intent,play:intent?.play??false,allowDiscovery:true}).then(ok=>{if(!ok&&P.cast.status().requestError&&!$('dlg').open)castDiagnostic({t,intent,target});});
+  }});
+  const box=h('div',{className:'cast-diagnostic'},h('div',{className:'cast-diag-card'},h('b',{textContent:'연결 상태 확인'}),h('p',{textContent:'브라우저: '+browser.name+mode}),h('p',{textContent:'선택한 곡: '+(t?.title||'없음')+' · '+source}),mediaLine,networkLine,intent?.expected&&h('p',{textContent:'요청한 스피커: '+intent.expected.name}),Boolean(R.room)&&h('p',{textContent:'같이 듣기 중에는 Cast를 연결할 수 없어요.'}),problem),
+    primary,h('button',{className:'btn alt',type:'button',textContent:'연결 상태 다시 확인',onclick:()=>{P.cast.refresh({retry:true});updateCastDiagnostic();}}),
+    status.connected&&item('castOff','연결 해제',P.stopCast),
+    browser.android&&chromeIntent(location.origin)&&h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin),textContent:'Google Chrome에서 열기'}),
+    h('button',{className:'btn alt',type:'button',textContent:'웨이브룸 주소 복사',onclick:copyWaveRoomAddress}),
+    t&&!castTrackStatus(t,S.use).ok&&t.source!=='podcast'&&item('search','허가된 동일곡 후보 찾기',()=>openAlternatives(t,false,{castOnly:true,target})),
+    t&&!castTrackStatus(t,S.use).ok&&item('search','전송 가능한 공개 오디오 찾기',()=>findCastAudio(t)),
+    h('h3',{textContent:'Nest Mini 연결 방법'}),
+    h('p',{textContent:'1. 휴대폰과 Nest Mini를 같은 Wi-Fi에 연결하고 Google Home 앱에서 스피커가 표시되는지 확인하세요.'}),
+    h('p',{textContent:browser.samsung||browser.webview?'2. '+browser.name+'에서는 Cast SDK가 동작하지 않을 수 있어요. Google Chrome에서 웨이브룸을 열고 다시 시도하세요.':'2. Cast를 지원하는 최신 Chrome에서 열고 기기 아이콘을 다시 누르세요. 홈 화면 앱에서 안 되면 Chrome 탭에서 먼저 확인하세요.'}),
+    h('h3',{textContent:'블루투스로 듣기'}),
+    h('p',{textContent:'“헤이 구글, 블루투스 페어링”이라고 말한 뒤, 휴대폰 설정 → 블루투스에서 Nest Mini를 선택하세요. 연결되면 웨이브룸의 정상 재생 소리가 스피커에서 들려요.'}),
+    h('a',{className:'cast-diag-link',href:'https://support.google.com/googlehome/answer/7381505?hl=ko',target:'_blank',rel:'noopener',textContent:'Google 공식 블루투스 연결 도움말'}),
+    h('a',{className:'cast-diag-link',href:'https://support.google.com/googlecast/answer/3249268?hl=ko',target:'_blank',rel:'noopener',textContent:'Google Cast 기기 미발견 도움말'}),
+    !status.connected&&item('refresh','페이지 새로고침 (재생 중이면 중단될 수 있어요)',()=>{P.checkpoint(true);location.reload();}),
+    item('down','닫기',()=>{}));
+  diagnostic={t,box,mediaLine,networkLine,problem,primary,intent};
+  sheet('Nest Mini · 스피커 연결',box);
+  updateCastDiagnostic();
+}
+hooks.castHelp=castDiagnostic;
+hooks.castRequestFailed=()=>{if(!$('dlg').open)castDiagnostic();};
+async function findCastAudio(t){
+  const r=route(),q=r.name==='search'&&r.args[1]?r.args[1]:t?.artist||t?.title||'피아노';
+  const epoch=++voiceEpoch,revision=P.playRevision();
+  note('전송 가능한 공개 오디오 검색 중: '+q);
+  try{
+    const out=await searchVoiceTracks(q,{sources:S.sources,search:searchTracks,castOnly:true,use:S.use,adFree:true});
+    if(epoch!==voiceEpoch||revision!==P.playRevision())return;
+    sheet('Cast 가능한 공개 오디오',h('p',{textContent:'현재 곡과 동일한 녹음을 보장하지 않는 검색 결과예요. 재생할 곡을 선택하세요.'}),
+      !out.tracks.length&&h('p',{textContent:'전송 조건을 만족하는 결과가 없어요. 다른 검색어로 찾아보세요.'}),
+      ...out.tracks.slice(0,12).map(track=>h('div',{className:'alt-choice'},h('b',{textContent:track.title+' · '+(track.artist||'')}),h('small',{textContent:SOURCES[track.source].name+' · '+(track.license||'제공처 이용 조건 확인')}),h('button',{className:'btn alt',type:'button',textContent:'이 음원 선택',onclick:()=>openCastIntent({tracks:[track],ctx:'Cast 가능 오디오',play:true})}))),
+      item('search','검색 화면에서 직접 찾기',()=>go('#/search/all/'+encodeURIComponent(q))));
+  }catch{note('공개 오디오를 찾지 못했어요. 다시 시도하세요.',true);}
+}
 function speakerSheet(){
   const status=P.cast.status(),favorite=S.favoriteSpeaker,recent=S.recentSpeaker;
   sheet('스피커 관리',
     h('p',{textContent:status.connected?'연결됨: '+status.name:status.reason}),
+    item('info','Nest Mini 연결 상태 및 해결 방법',()=>castDiagnostic()),
     h('p',{textContent:favorite?'즐겨 쓰는 스피커: '+favorite.name:'저장된 즐겨 쓰는 스피커가 없어요.'}),
     recent&&h('p',{textContent:'최근 연결: '+recent.name}),
     status.connected&&status.device?.label&&item('heart',favorite&&sameReceiver(status.device,favorite)?'현재 스피커가 즐겨찾기에 저장됨':'현재 스피커 즐겨찾기 저장',()=>P.saveFavoriteSpeaker(),Boolean(favorite&&sameReceiver(status.device,favorite))),
@@ -267,15 +339,13 @@ function speakerSheet(){
 hooks.speakerSettings=speakerSheet;
 function openCastIntent({tracks=null,index=0,ctx='',target=null,play=true,replaceOriginal=null}={}){
   if(R.room)return note('같이 듣기 방에서는 Cast를 사용할 수 없어요.',true);
-  const status=P.cast.status(),t=tracks?tracks[index]:current();
+  const status=P.cast.refresh(),t=tracks?tracks[index]:current();
   if(!t)return note('먼저 곡을 선택하거나 곡명으로 음성 명령해 주세요.');
   const resolved=target?.kind==='any'?{device:null,hint:'Google Cast 스피커'}:resolveCastTarget(target,preferences());
   if(resolved.missing)return note(resolved.hint,true);
-  if(!P.canSendTrack(t)){
-    if(!tracks)return openAlternatives(t,false,{castOnly:true,target});
-    return note('스피커로 보낼 수 없는 곡이에요.',true);
-  }
   const intent={tracks,index,ctx,expected:resolved.device,play,replaceOriginal};
+  if(!P.canSendTrack(t))return castDiagnostic({t,intent,target});
+  if(!status.connected&&status.phase!=='ready')return castDiagnostic({t,intent,target});
   if(status.connected){
     if(resolved.device&&!sameReceiver(status.device,resolved.device)){
       sheet('다른 스피커에 연결되어 있어요',h('p',{textContent:status.name+' 연결 중 · 요청: '+resolved.hint}),h('p',{textContent:'현재 연결을 해제한 뒤 다시 명령해 주세요.'}),item('castOff','현재 연결 해제',P.stopCast));return;
@@ -285,7 +355,7 @@ function openCastIntent({tracks=null,index=0,ctx='',target=null,play=true,replac
   const submit=()=>{
     if(!tracks&&current()!==t)return note('현재 곡이 바뀌었어요. 다시 선택해 주세요.',true);
     // Direct click is required for the SDK chooser; no automatic device selection.
-    P.requestCastIntent(intent);
+    P.requestCastIntent(intent).then(ok=>{if(!ok&&P.cast.status().requestError&&!$('dlg').open)castDiagnostic({t,intent,target});});
   };
   sheet('스피커로 전송',h('p',{textContent:t.title+' · '+(t.artist||SOURCES[t.source].name)}),
     h('p',{textContent:'선택할 스피커: '+resolved.hint}),h('p',{textContent:status.reason}),
@@ -454,6 +524,11 @@ const code = new URLSearchParams(location.search).get('room');
 if (needsTaste() && !code && /^(#\/home|#\/?)?$/.test(location.hash)) history.replaceState(null, '', '#/taste');
 onRoute(); if (!shown) render();
 P.cast.init();
+const refreshCast=()=>{if(!isPageHidden())P.cast.refresh();};
+addEventListener('focus',refreshCast);
+addEventListener('pageshow',refreshCast);
+addEventListener('online',refreshCast);
+document.addEventListener('visibilitychange',refreshCast);
 syncSources().then(refreshJamendo);
 refreshSaved();
 if (code) { history.replaceState(null, '', `/${location.hash}`); P.askJoin(code.toUpperCase().slice(0, 6)); }

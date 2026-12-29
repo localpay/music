@@ -1,4 +1,5 @@
 import { buildLoadRequest, castDescriptor } from './cast-policy.js';
+import { castRequestError } from './cast-ui.js';
 export const CAST_SDK = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
 export const RECEIVER_ID = 'CC1AD845';
 const noop = () => {};
@@ -7,52 +8,81 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
   let fw, api, context, remote, controller, session, media, mediaListener;
   let phase='loading', name='', device=null, reason='Cast 지원 여부를 확인 중이에요.', track=null, last={position:0,playing:false};
   let loading=false, generation=0, chain=Promise.resolve(), ending=null, loadIntent=null, started=false, ended=false;
-  let timer;
-  const status=()=>({phase,name,reason,connected:!!session,device:device?{...device}:null});
+  let timer, script, sdkFailure='', requestError='', requestInFlight=false, attempt=0;
+  const status=()=>({phase,name,reason,connected:!!session,device:device?{...device}:null,sdkReady:!!context,sdkFailure,requestError});
   function display(p,r='') { phase=p; reason=r; emit('availability',status()); }
   function availability() {
     if (!context) return;
-    const state=context.getCastState();
+    let state;
+    try{state=context.getCastState();}catch{return display('unsupported','Cast 상태를 확인하지 못했어요. 새로고침해 주세요.');}
     if (session) display('connected', name+' 연결됨');
-    else if (state===fw.CastState.NO_DEVICES_AVAILABLE) display('no-devices','같은 Wi-Fi에서 Cast 기기를 찾을 수 없어요.');
-    else if (state===fw.CastState.CONNECTING) display('connecting','스피커 연결 중…');
-    else display('ready','Cast 기기를 선택할 수 있어요.');
+    else if(requestInFlight || state===fw.CastState.CONNECTING || state===fw.CastState.CONNECTED) display('connecting','스피커 연결 중…');
+    else if (state===fw.CastState.NO_DEVICES_AVAILABLE) display('no-devices','같은 Wi-Fi에서 Cast 기기를 아직 찾지 못했어요.');
+    else if(state===fw.CastState.NOT_CONNECTED) {if(phase==='no-devices')requestError='';display('ready','Cast 기기를 선택할 수 있어요.');}
+    else display('loading','Cast 기기 상태를 확인 중이에요.');
+  }
+  const sdkAvailable=()=>Boolean(win?.cast?.framework && win?.chrome?.cast?.isAvailable);
+  function unsupported(code,message){sdkFailure=code;display('unsupported',message);}
+  function ready(ok) {
+    clearTimeout(timer);
+    if(context)return;
+    if(!ok||!win?.cast?.framework||!win?.chrome?.cast){
+      return unsupported('sdk-unavailable','현재 브라우저에서 Google Cast SDK를 사용할 수 없어요. Chrome에서 열어 보세요.');
+    }
+    try {
+      fw=win.cast.framework; api=win.chrome.cast;
+      const ctx=fw.CastContext.getInstance();
+      remote=new fw.RemotePlayer(); controller=new fw.RemotePlayerController(remote);
+      // Finish options before publishing context, so a failed init cannot appear ready.
+      ctx.setOptions({receiverApplicationId:api.media.DEFAULT_MEDIA_RECEIVER_APP_ID||RECEIVER_ID,autoJoinPolicy:api.AutoJoinPolicy.TAB_AND_ORIGIN_SCOPED});
+      context=ctx;
+      context.addEventListener(fw.CastContextEventType.CAST_STATE_CHANGED,availability);
+      context.addEventListener(fw.CastContextEventType.SESSION_STATE_CHANGED,sessionEvent);
+      for (const key of ['IS_PAUSED_CHANGED','PLAYER_STATE_CHANGED','IS_MEDIA_LOADED_CHANGED','MEDIA_INFO_CHANGED','CURRENT_TIME_CHANGED','DURATION_CHANGED','CAN_SEEK_CHANGED','IS_CONNECTED_CHANGED','VOLUME_LEVEL_CHANGED','IS_MUTED_CHANGED']) {
+        if (fw.RemotePlayerEventType[key]) controller.addEventListener(fw.RemotePlayerEventType[key],()=>remoteEvent(key));
+      }
+      sdkFailure='';requestError='';
+      availability();
+      if(context.getCurrentSession())connect(context.getCurrentSession(),true);
+    } catch {
+      context?.removeEventListener?.(fw.CastContextEventType.CAST_STATE_CHANGED,availability);
+      context?.removeEventListener?.(fw.CastContextEventType.SESSION_STATE_CHANGED,sessionEvent);
+      context=null;
+      unsupported('sdk-init','Cast SDK를 초기화하지 못했어요. Chrome과 네트워크 설정을 확인해 주세요.');
+    }
   }
   function init() {
     if (started) return;
     started=true;
-    if (!win?.isSecureContext) return display('unsupported','HTTPS로 접속해야 Cast를 사용할 수 있어요.');
+    if (!win?.isSecureContext) return unsupported('insecure','HTTPS로 접속해야 Cast를 사용할 수 있어요.');
     const nav=win.navigator||{};
-    if (/iPhone|iPad|iPod/.test(nav.userAgent||'') || (nav.platform==='MacIntel' && nav.maxTouchPoints>1)) return display('unsupported','iOS/iPadOS 웹 브라우저는 Google Cast Web Sender를 지원하지 않아요.');
-    function ready(ok) {
-      clearTimeout(timer);
-      if (context) return;
-      if (!ok || !win.cast?.framework || !win.chrome?.cast) return display('unsupported','이 브라우저에서 Google Cast SDK를 사용할 수 없어요. Android 또는 PC Chrome을 이용해 주세요.');
-      try {
-        fw=win.cast.framework; api=win.chrome.cast; context=fw.CastContext.getInstance();
-        remote=new fw.RemotePlayer(); controller=new fw.RemotePlayerController(remote);
-        context.addEventListener(fw.CastContextEventType.CAST_STATE_CHANGED,availability);
-        context.addEventListener(fw.CastContextEventType.SESSION_STATE_CHANGED,sessionEvent);
-        for (const key of ['IS_PAUSED_CHANGED','PLAYER_STATE_CHANGED','IS_MEDIA_LOADED_CHANGED','MEDIA_INFO_CHANGED','CURRENT_TIME_CHANGED','DURATION_CHANGED','CAN_SEEK_CHANGED','IS_CONNECTED_CHANGED','VOLUME_LEVEL_CHANGED','IS_MUTED_CHANGED']) {
-          if (fw.RemotePlayerEventType[key]) controller.addEventListener(fw.RemotePlayerEventType[key],()=>remoteEvent(key));
-        }
-        context.setOptions({receiverApplicationId:api.media.DEFAULT_MEDIA_RECEIVER_APP_ID||RECEIVER_ID,autoJoinPolicy:api.AutoJoinPolicy.TAB_AND_ORIGIN_SCOPED});
-        availability();
-        if (context.getCurrentSession()) connect(context.getCurrentSession(),true);
-      } catch { context=null; display('unsupported','Cast SDK를 초기화하지 못했어요. Chrome과 네트워크 설정을 확인해 주세요.'); }
-    }
-    // 공식 CAF 초기화 콜백은 SDK 로드보다 먼저 등록한다.
-    win.__onGCastApiAvailable=ready;
-    if (win.cast?.framework && win.chrome?.cast?.isAvailable) return ready(true);
-    const script=doc.createElement('script');
+    if (/iPhone|iPad|iPod/.test(nav.userAgent||'') || (nav.platform==='MacIntel' && nav.maxTouchPoints>1)) return unsupported('ios','iOS/iPadOS 웹 브라우저는 Google Cast Web Sender를 지원하지 않아요.');
+    const id=++attempt;
+    sdkFailure='';requestError='';
+    win.__onGCastApiAvailable=ok=>{if(attempt===id)ready(ok);};
+    if(sdkAvailable())return ready(true);
+    display('loading','Google Cast SDK를 불러오는 중이에요.');
+    script=doc.createElement('script');
     script.src=CAST_SDK; script.async=true;
-    script.onerror=()=>ready(false);
-    timer=setTimeout(()=>{if (!context) display('unsupported','Cast SDK 연결 시간이 초과됐어요. Chrome 및 네트워크를 확인해 주세요.');},12000);
+    script.onerror=()=>{if(attempt===id&&!context){clearTimeout(timer);unsupported('sdk-load','Google Cast SDK를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');}};
+    timer=setTimeout(()=>{if(attempt===id&&!context){if(sdkAvailable())ready(true);else unsupported('sdk-timeout','Google Cast SDK 응답이 지연됐어요. Chrome 및 네트워크를 확인해 주세요.');}},12000);
     doc.head.append(script);
+  }
+  // Refresh on return to screen and on an explicit diagnostic click. Never start
+  // a Cast session or scan the local network ourselves.
+  function refresh({retry=false}={}){
+    if(context){availability();return status();}
+    if(['insecure','ios'].includes(sdkFailure))return status();
+    if(sdkAvailable()){ready(true);return status();}
+    if(!started){init();return status();}
+    if(retry&&phase==='unsupported'&&['sdk-load','sdk-timeout'].includes(sdkFailure)){
+      clearTimeout(timer);script?.remove?.();started=false;init();
+    }
+    return status();
   }
   function connect(s,resumed=false) {
     if (!s || session===s) return;
-    session=s; ending=null; const receiver=s.getCastDevice();
+    session=s; ending=null; requestError=''; const receiver=s.getCastDevice();
     name=String(receiver?.friendlyName||'Cast 스피커');try{name=decodeURIComponent(name);}catch{}name=name.slice(0,120);
     device={name,label:String(receiver?.label||'').slice(0,256)};
     display('connected',name+' 연결됨');
@@ -188,11 +218,15 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
     const token=generation;
     chain=chain.catch(noop).then(()=>{if (session===s && generation===token && !track && !ending && s.getMediaSession()?.media?.customData?.app==='waveroom') controller.stop();});
   }
-  async function request() {
-    if (!context || phase!=='ready') return false;
+  async function request({allowNoDevices=false}={}) {
+    if (!context||requestInFlight) return false;
+    availability(); // SDK may have changed discovery state since the icon painted.
+    if (phase!=='ready'&&!(allowNoDevices&&phase==='no-devices'))return false;
+    requestError='';requestInFlight=true;
     display('connecting','스피커를 선택해 주세요.');
     try { await context.requestSession(); connect(context.getCurrentSession()); return !!session; }
-    catch {availability();return false;}
+    catch(error){requestError=castRequestError(error);return false;}
+    finally{requestInFlight=false;availability();}
   }
   function disconnect({stopReceiver=true,suppress=false,override=null}={}) {
     if (!session || ending) return false;
@@ -207,7 +241,7 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
     // setVolumeLevel(>0)이 자동으로 음소거를 풀 수 있어 현재 값을 다시 확인
     if (Boolean(remote.isMuted)!==Boolean(muted)) controller.muteOrUnmute();
   }
-  return {init,status,request,disconnect,canAdopt,adopt,load,stop,play:()=>playing(true),pause:()=>playing(false),seek,
+  return {init,refresh,status,request,disconnect,canAdopt,adopt,load,stop,play:()=>playing(true),pause:()=>playing(false),seek,
     position:()=>last.position,duration:()=>Number(loading?track?.duration:(media?.media?.duration||track?.duration))||0,
     setVolume:volume,snapshot,loaded:()=>track,flush:()=>chain};
 }

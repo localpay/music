@@ -187,6 +187,8 @@ export const helpSheet = () => sheet('도움말 · 화면 잠금 재생 / Google
   h('p',{textContent:'스피커 관리에서 현재 연결한 기기를 즐겨찾기에 저장하거나 삭제할 수 있어요. 음성 인식은 브라우저 기능이며 마이크 권한과 인터넷이 필요할 수 있고, 인식 중 브라우저 제공 서비스로 음성이 전송될 수 있어요. 항상 듣는 기능은 아니에요.'}),
   h('h3',{textContent:'Nest Mini로 듣기'}),
   h('p',{textContent:'현재 Cast 상태: '+P.cast.status().reason}),
+  item('info','Nest Mini 연결 상태 및 해결 방법',()=>hooks.castHelp?.()),
+  h('p',{textContent:'Cast 아이콘의 작은 노란 점은 연결 진단이 필요하다는 뜻입니다. 아이콘을 누르면 브라우저·곡·스피커 상태를 확인할 수 있어요. 삼성 인터넷에서 안 되면 Chrome에서 열어 보세요.'}),
   P.current?.() && P.castHint()!==P.cast.status().reason && h('p',{textContent:'현재 곡: '+P.castHint()}),
   h('p',{textContent:'1. 폰(권장: Android Chrome)과 Nest Mini를 같은 Wi-Fi에 연결하고 Google Home 앱에서 스피커 설정을 완료하세요.'}),
   h('p',{textContent:'2. 공개 오디오 곡을 골라 미니 플레이어 또는 전체 재생 화면의 Cast 버튼을 눌러 스피커를 선택하세요. 화면의 재생·이동·음량 버튼으로 조작할 수 있어요.'}),

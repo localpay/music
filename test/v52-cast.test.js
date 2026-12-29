@@ -71,7 +71,7 @@ function fake({on={},noDevices=false,secure=true,ios=false,restored=null}={}) {
   }};
   const ctx={getCastState:()=>connected?cs.CONNECTED:noDevices?cs.NO_DEVICES_AVAILABLE:cs.NOT_CONNECTED,
     setOptions(o){calls.push(['options',o]);},addEventListener(k,f){cListeners[k]=f;},getCurrentSession:()=>connected?session:null,
-    async requestSession(){connected=true;remote.isConnected=true;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_STARTED,session});},
+    async requestSession(){if(noDevices)throw 'receiver_unavailable';connected=true;remote.isConnected=true;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_STARTED,session});},
     endCurrentSession(stop){calls.push(['end',stop]);connected=false;remote.isConnected=false;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED});}
   };
   const event=k=>rListeners[k]?.();
@@ -87,7 +87,7 @@ function fake({on={},noDevices=false,secure=true,ios=false,restored=null}={}) {
   const doc={createElement:()=>({}),head:{append(s){scripts.push(s);}}};
   const sender=createCastSender({win,doc,on});
   function init(target=sender){target.init();win.cast={framework:fw};win.chrome={cast:base};win.__onGCastApiAvailable?.(true);}
-  return {sender,init,session,ctx,calls,scripts,win,doc,event,get media(){return media;},get remote(){return remote;},lose(){connected=false;remote.isConnected=false;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED});}};
+  return {sender,init,session,ctx,calls,scripts,win,doc,event,setNoDevices(v){noDevices=v;cListeners[ce.CAST_STATE_CHANGED]?.();},get media(){return media;},get remote(){return remote;},lose(){connected=false;remote.isConnected=false;cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED});}};
 }
 test('Cast: SDK 공식 주소, 기본 수신기, 기기 미발견 및 iOS/HTTP',async()=>{
   let f=fake({noDevices:true});f.init();assert.equal(f.scripts[0].src,CAST_SDK);
@@ -203,4 +203,17 @@ test('Cast: 실제 player.js 통합 - 재생중 넘기기, 한 번만 질문, �
   const pending=P.requestCastIntent({tracks:[b],expected:right,play:true});
   P.pause();await finish();assert.equal(await pending,false);
   assert.equal(f.calls.filter(x=>x[0]==='load').length,loads);assert.equal(P.current(),a);
+  // v5.5: tapping the actual player's control diagnoses unavailable tracks/devices,
+  // and only explicit retry can invoke CAF when discovery says no devices.
+  f.ctx.requestSession=request;
+  let diagnoses=0;P.hooks.castHelp=()=>{diagnoses++;};
+  P.playList([yt]);P.castAction();assert.equal(diagnoses,1);assert.equal(P.castControl().media.code,'youtube');
+  P.playList([a]);f.setNoDevices(true);P.castAction();assert.equal(diagnoses,2);
+  assert.equal(await P.requestCastIntent({allowDiscovery:true}),false);
+  assert.match(P.cast.status().requestError,/찾지 못/);
+  assert.equal(P.cast.status().connected,false);
+  f.setNoDevices(false);assert.equal(P.castControl().action,'connect');
+  assert.equal(await P.castAction(),true);await P.cast.flush();
+  assert.equal(P.castControl().action,'disconnect');assert.equal(f.media.media.contentId,a.stream);
+  P.castAction();assert.equal(P.cast.status().connected,false);
 });

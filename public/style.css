@@ -279,7 +279,7 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 
 /* Google Cast controls follow WaveRoom's existing player palette. */
 .cast-btn[aria-pressed=true]{color:#a8edb2;background:#ffffff12}
-.cast-btn:disabled{opacity:.36;cursor:not-allowed}
+.cast-btn[data-cast-state=help]{color:var(--ink);opacity:1;position:relative}.cast-btn[data-cast-state=help]::after{content:"";position:absolute;width:6px;height:6px;border-radius:50%;background:#ffd75e;right:5px;top:5px}.cast-btn[data-cast-state=ready]{color:#a8edb2}.cast-btn[data-cast-state=waiting]{opacity:.8}.cast-btn:disabled{opacity:.36;cursor:not-allowed}
 #cast-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 0;font-size:12px;color:var(--soft);line-height:1.5}
 #cast-status{min-width:0;overflow-wrap:anywhere}
 .cast-text{flex:none;font-size:12px;color:var(--ink);text-decoration:underline;padding:8px 0}
@@ -295,3 +295,5 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 #now-mic[aria-pressed=true],#mic[aria-pressed=true]{color:#fbe34f;background:#ffffff12}
 #cast-line{flex-wrap:wrap}#cast-status{flex:1;min-width:120px}#cast-manage{color:var(--ink)}
 #now header #now-mic{flex:none}
+
+.cast-diagnostic{display:grid;gap:10px}.cast-diagnostic h3{margin:8px 0 0}.cast-diagnostic p{margin:0;line-height:1.5}.cast-diag-card{border:1px solid #ffffff20;border-radius:14px;padding:14px;display:grid;gap:8px}.cast-diag-line{font-weight:500;color:var(--ink);overflow-wrap:anywhere}.cast-diag-error{color:#ffba9f}.cast-diag-link{display:block;color:var(--ink);text-decoration:underline;overflow-wrap:anywhere}.cast-diagnostic .btn{width:100%;justify-content:center;text-align:center}.cast-diagnostic .btn[hidden]{display:none}.cast-diagnostic .item{text-align:left}

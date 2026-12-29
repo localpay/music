@@ -7,6 +7,7 @@ import { createMediaControls, isPageHidden, nextBackgroundIndex } from './backgr
 import { createCastSender } from './cast-sender.js';
 import { castDescriptor, CAST_UNSUPPORTED, disconnectPlan, nextCastIndex } from './cast-policy.js';
 import { receiverInfo, validFavorite, sameReceiver } from './voice.js';
+import { castControls, castTrackStatus } from './cast-ui.js';
 import { ACCEPT, addFiles, hasFile } from './local-files.js';
 import { connectRoom, driftAction } from './room-client.js';
 import { SOURCES, dedupe, errorText, uid } from './sources.js';
@@ -183,17 +184,11 @@ export function onForeground(){
   if(backgroundNotice){note(backgroundNotice);backgroundNotice='';}
 }
 
-export function castHint(t=current()) {
-  if (R.room) return '같이 듣기 방에서는 Cast를 사용할 수 없어요.';
-  if (castRejected) return '선택한 스피커가 달라 전송하지 않았어요. 연결을 해제해 주세요.';
-  if (castLeaving) return '스피커 연결을 해제하고 있어요.';
-  if (t && (!castDescriptor(t)||!allowedFor(t,S.use))) return CAST_UNSUPPORTED;
-  return cast.status().reason;
+export function castControl(t=current()){
+  return castControls(cast.status(),t,{use:S.use,room:!!R.room,leaving:castLeaving,rejected:castRejected});
 }
-export function castEnabled(t=current()) {
-  const state=cast.status();
-  return !R.room && !castLeaving && !castRejected && !!t && !!castDescriptor(t) && allowedFor(t,S.use) && (state.connected || state.phase==='ready');
-}
+export const castHint=(t=current())=>castControl(t).reason;
+export const castEnabled=(t=current())=>['connect','disconnect'].includes(castControl(t).action);
 export function saveFavoriteSpeaker(){
   const d=validFavorite(cast.status().device);
   if(!cast.status().connected||!d||castRejected){note('먼저 Cast 스피커에 연결해 주세요. 기기 식별 정보를 확인해야 저장할 수 있어요.');return false;}
@@ -202,11 +197,11 @@ export function saveFavoriteSpeaker(){
 export function clearFavoriteSpeaker(){S.favoriteSpeaker=null;keep('favoriteSpeaker');notify();note('즐겨 쓰는 스피커를 삭제했어요.');}
 export function cancelCastIntent(){if(pendingCast)pendingCast.cancelled=true;}
 export function canSendTrack(t){return !!(t&&castDescriptor(t)&&allowedFor(t,S.use));}
-export function requestCastIntent({tracks=null,index=0,ctx='',expected=null,play=false,replaceOriginal=null}={}){
+export function requestCastIntent({tracks=null,index=0,ctx='',expected=null,play=false,replaceOriginal=null,allowDiscovery=false}={}){
   if(R.room||castLeaving||castRejected)return Promise.resolve(false);
   const t=tracks?tracks[index]:current();
-  if(!canSendTrack(t)){note(CAST_UNSUPPORTED,true);return Promise.resolve(false);}
-  const status=cast.status();
+  if(!canSendTrack(t)){note(castTrackStatus(t,S.use).reason,true);return Promise.resolve(false);}
+  const status=cast.refresh();
   if(status.connected){
     if(expected&&!sameReceiver(status.device,expected)){note('현재 연결된 '+status.name+' 대신 '+expected.name+' 기기를 선택하려면 먼저 연결을 해제해 주세요.',true);return Promise.resolve(false);}
     if(tracks){if(replaceOriginal&&current()===replaceOriginal)replaceCurrent(t,replaceOriginal);else playList(tracks,index,ctx||'음성 명령 · Cast');}
@@ -214,15 +209,18 @@ export function requestCastIntent({tracks=null,index=0,ctx='',expected=null,play
     else if(play)resume();
     return Promise.resolve(true);
   }
-  if(status.phase!=='ready'){note(status.reason,true);return Promise.resolve(false);}
+  if(status.phase!=='ready'&&!(allowDiscovery&&status.phase==='no-devices')){note(status.reason,true);return Promise.resolve(false);}
   const plan={tracks,index,ctx,expected,play,replaceOriginal,revision,cancelled:false};
   pendingCast=plan;
   // Must run directly from a click/tap. Do not call requestSession from speech onend.
-  return cast.request().then(ok=>{if(pendingCast===plan){pendingCast=null;if(!ok)note('스피커 선택을 완료하지 않았어요. 다시 시도해 주세요.');}return ok;});
+  return cast.request({allowNoDevices:allowDiscovery}).then(ok=>{if(pendingCast===plan){pendingCast=null;if(!ok)note(cast.status().requestError||'스피커 선택을 완료하지 않았어요. 다시 시도해 주세요.');}return ok;});
 }
 export function castAction() {
-  if (cast.status().connected) {castLeaving=true;if(!cast.disconnect())castLeaving=false;notify();return;}
-  if (castEnabled())requestCastIntent();
+  cast.refresh();
+  const control=castControl();
+  if(control.action==='disconnect'){castLeaving=true;if(!cast.disconnect())castLeaving=false;notify();return;}
+  if(control.action==='connect')return requestCastIntent().then(ok=>{if(!ok&&cast.status().requestError)hooks.castRequestFailed?.();return ok;});
+  hooks.castHelp?.();
 }
 export function stopCast() {if(cast.status().connected && !castLeaving) castAction();}
 function failed(text) {
