@@ -177,7 +177,15 @@ const importFile = () => pickFiles('.json,application/json', false, async ([f]) 
 const fileName = (n) => `waveroom-${n.replace(/[^\p{L}\p{N}_-]+/gu, '-')}.json`;
 let installer = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; });
-export const helpSheet = () => sheet('단축키와 잠금화면',
+export const helpSheet = () => sheet('도움말 · Google Cast',
+  h('h3',{textContent:'Nest Mini로 듣기'}),
+  h('p',{textContent:'현재 Cast 상태: '+P.cast.status().reason}),
+  P.current?.() && P.castHint()!==P.cast.status().reason && h('p',{textContent:'현재 곡: '+P.castHint()}),
+  h('p',{textContent:'1. 폰(권장: Android Chrome)과 Nest Mini를 같은 Wi-Fi에 연결하고 Google Home 앱에서 스피커 설정을 완료하세요.'}),
+  h('p',{textContent:'2. 공개 오디오 곡을 골라 미니 플레이어 또는 전체 재생 화면의 Cast 버튼을 눌러 스피커를 선택하세요. 화면의 재생·이동·음량 버튼으로 조작할 수 있어요.'}),
+  h('p',{textContent:'3. Cast가 안 되면 Google Home → 스피커 → 설정 → 오디오 → 페어링된 블루투스 기기에서 페어링 모드를 켜고 폰의 Bluetooth 설정에서 스피커를 연결하세요. 내 파일과 YouTube도 기존의 정상 재생 방식으로 들을 수 있어요.'}),
+  h('p',{textContent:'“헤이 구글, 음악 틀어줘”의 기본 음악 서비스는 웨이브룸으로 변경할 수 없어요. Cast 중에는 같이 듣기 방·팟캐스트 배속을 지원하지 않으며, 브라우저를 닫으면 다음 곡 전송이 중단될 수 있어요.'}),
+  h('h3',{textContent:'단축키와 잠금화면'}),
   h('dl', { className: 'keysheet' }, [['Space', '재생, 일시정지'], ['← →', '10초 이동'], ['↑ ↓', '음량'], ['M', '음소거'], ['N, P', '다음 곡, 이전 곡'], ['/', '검색']].map(([k, v]) => [h('dt', { textContent: k }), h('dd', { textContent: v })])),
   h('p', { textContent: '광고 없는 음원, 내 파일, 팟캐스트는 잠금화면과 이어폰 버튼으로 조작할 수 있어요. 기기와 브라우저에 따라 화면을 끄면 멈출 수 있어요.' }),
   h('p', { textContent: 'YouTube 곡은 영상이 보이는 동안만 재생되고, 화면을 끄면 멈출 수 있어요.' }));
@@ -188,7 +196,7 @@ const useSheet = () => sheet('음원 이용 방식', h('p', { textContent: '상�
     note(`${name} 모드로 바꿨어요.`); hooks.syncSources?.().then(render);
   }, k === S.use)));
 const settings = () => sheet('설정', item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
-  installer && item('plus', '홈 화면에 앱 설치', () => { installer.prompt(); installer = null; }), item('info', '단축키와 잠금화면 안내', () => setTimeout(helpSheet)));
+  installer && item('plus', '홈 화면에 앱 설치', () => { installer.prompt(); installer = null; }), item('info', '도움말 · Nest Mini / Cast', () => setTimeout(helpSheet)));
 
 /* ---------- 순서 바꾸기: 끌거나 키보드 위아래 ---------- */
 function grip(t, i) {

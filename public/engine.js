@@ -69,26 +69,27 @@ function createYouTube(on) {
   };
 }
 
-export function createEngine(audioEl, on) {
-  const players = { audio: createAudio(audioEl, on), youtube: createYouTube(on) };
+export function createEngine(audioEl, on, cast = null) {
+  const players = { audio: createAudio(audioEl, on), youtube: createYouTube(on), cast };
   let track = null, now = null, rate = 1;
   const applyRate = () => players.audio.setRate(track?.source === 'podcast' ? rate : 1);
   return {
     loaded: () => track,
     prepareYouTube: players.youtube.prepare,
     unlock() { if (!track) players.audio.unlock(); },
-    load(t, pos = 0, go = true) {
-      const next = players[SOURCES[t.source].player];
+    isCast: () => Boolean(cast && now === cast),
+    load(t, pos = 0, go = true, useCast = false, adopt = false) {
+      const next = useCast ? cast : players[SOURCES[t.source].player];
       if (now && now !== next) now.stop();
       track = t; now = next;
-      next.load(t, pos, go);
+      if (!adopt || !next.adopt?.(t)) next.load(t, pos, go);
       applyRate();
     },
     stop() { now?.stop(); track = now = null; },
     play() { now?.play(); }, pause() { now?.pause(); }, seek(p) { now?.seek(p); },
     position: () => now?.position() || 0,
     duration() { const d = now?.duration(); return Number.isFinite(d) && d > 0 ? d : track?.duration || 0; },
-    setVolume(v) { players.audio.setVolume(v); players.youtube.setVolume(v); },
+    setVolume(v, muted = false) { if (cast && now === cast) cast.setVolume(v, muted); else { players.audio.setVolume(muted ? 0 : v); players.youtube.setVolume(muted ? 0 : v); } },
     setRate(r) { rate = r; applyRate(); },
     // 같이 듣기에서 작은 오차를 부드럽게 맞출 때 아주 조금 빠르거나 느리게
     nudge(r) { if (now === players.audio) players.audio.setRate(r); },

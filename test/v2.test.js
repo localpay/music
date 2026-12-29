@@ -116,7 +116,7 @@ test('PWA와 정책: 저장 목록이 실제 파일과 맞고, API와 음원은 
   for (const f of have.filter((f) => /\.(js|css)$/.test(f) && f !== 'sw.js')) assert.ok(sw.includes(`'/${f}'`), f);
   for (const [, f] of sw.matchAll(/'\/([\w.-]+)'/g)) assert.ok(have.includes(f), f);
   assert.match(sw, /url\.origin !== location\.origin/); assert.match(sw, /startsWith\('\/api\/'\)/);
-  assert.match(readFileSync('public/_headers', 'utf8'), /script-src 'self' https:\/\/www\.youtube\.com;/);
+  assert.match(readFileSync('public/_headers', 'utf8'), /script-src 'self' https:\/\/www\.youtube\.com https:\/\/www\.gstatic\.com;/);
   const ui = readFileSync('public/index.html', 'utf8');
   assert.ok(!/<script(?![^>]*src=)/.test(ui) && !/ style=| on\w+=/.test(ui), 'CSP에 막히는 인라인 코드 없음');
 });

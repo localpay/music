@@ -1,6 +1,6 @@
 // 앱 화면과 정적 파일만 저장합니다. /api와 다른 사이트의 음원·이미지는 절대 캐시하지 않습니다.
-const CACHE = 'sorichang-shell-v7';
-const SHELL = ['/', '/style.css', '/app.js', '/ui.js', '/player.js', '/views.js', '/data.js', '/engine.js', '/sources.js', '/storage.js', '/track.js',
+const CACHE = 'sorichang-shell-v8';
+const SHELL = ['/', '/style.css', '/app.js', '/ui.js', '/player.js', '/views.js', '/data.js', '/engine.js', '/cast-policy.js', '/cast-sender.js', '/sources.js', '/storage.js', '/track.js',
   '/recommend.js', '/taste.js', '/license.js', '/terms.js', '/search-state.js', '/alternatives.js', '/suggestions.js', '/search-suggest-view.js', '/local-files.js', '/mixes.js', '/podcast.js', '/commands.js', '/room-client.js', '/icon.svg', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

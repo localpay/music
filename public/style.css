@@ -276,3 +276,13 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 .keyword-option small{font-size:11px;color:var(--soft);flex:none;white-space:nowrap}
 .keyword-a11y{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:400px){.keyword-option{padding:11px 8px;gap:8px}.keyword-option small{font-size:10px}}
+
+/* Google Cast controls follow WaveRoom's existing player palette. */
+.cast-btn[aria-pressed=true]{color:#a8edb2;background:#ffffff12}
+.cast-btn:disabled{opacity:.36;cursor:not-allowed}
+#cast-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 0;font-size:12px;color:var(--soft);line-height:1.5}
+#cast-status{min-width:0;overflow-wrap:anywhere}
+.cast-text{flex:none;font-size:12px;color:var(--ink);text-decoration:underline;padding:8px 0}
+#mini-cast-disconnect{color:#a8edb2}
+#mini .ib{flex:none}
+@media(max-width:420px){#mini .ib{width:36px}#mini-open{gap:6px}#mini img{width:36px;height:36px}.tools .ib{width:36px}}

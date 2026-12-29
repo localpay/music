@@ -3,6 +3,8 @@ import { $, h, ask, item, note, pickFiles, share, sheet } from './ui.js';
 import { api, refreshTracks, setUse } from './data.js';
 import { allowedFor } from './license.js';
 import { createEngine } from './engine.js';
+import { createCastSender } from './cast-sender.js';
+import { castDescriptor, CAST_UNSUPPORTED, disconnectPlan, nextCastIndex } from './cast-policy.js';
 import { ACCEPT, addFiles, hasFile } from './local-files.js';
 import { connectRoom, driftAction } from './room-client.js';
 import { SOURCES, dedupe, errorText, uid } from './sources.js';
@@ -41,7 +43,7 @@ export function savePos() {
 let nudge, sleepTimer = null, sleepEnd = false;
 export const sleeping = () => Boolean(sleepTimer || sleepEnd);
 
-export const engine = createEngine($('audio'), {
+const engineEvents = {
   state(on) {
     S.playing = on; S.waiting = false;
     if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); }
@@ -54,7 +56,7 @@ export const engine = createEngine($('audio'), {
     if (t?.source === 'podcast') { delete S.podPos[t.id]; keep('podPos'); }
     if (sleepEnd) { sleepEnd = false; S.want = false; note('취침 타이머로 재생을 멈췄어요.'); return hooks.paint(); }
     if (R.room) { R.room.send({ t: 'step', d: 1, key: R.key, ended: true }); return; }
-    if (S.repeat === 'one') { engine.seek(0); engine.play(); return; }
+    if (S.repeat === 'one') { if (engine.isCast()) start(0,true,true); else { engine.seek(0); engine.play(); } return; }
     if (!S.shuffle && S.repeat === 'off' && S.index >= S.queue.length - 1) { S.want = false; return hooks.paint(); }
     step(1, true);
   },
@@ -63,14 +65,74 @@ export const engine = createEngine($('audio'), {
     // Jamendo 주소가 만료되었으면 새 주소를 받아 한 번만 다시 시도
     if (t?.source === 'jamendo' && !t.fresh && navigator.onLine) {
       t.fresh = true;
-      refreshTracks('jamendo', [t.id]).then(([n]) => { if (!n) throw new Error(); t.stream = n.stream; if (current() === t) engine.load(t, engine.position(), S.want); }).catch(() => { if (current() === t) failed(errorText(t.source, code, navigator.onLine)); });
+      refreshTracks('jamendo', [t.id]).then(([n]) => { if (!n) throw new Error(); t.stream = n.stream; if (current() === t) engine.load(t, engine.position(), S.want, engine.isCast()); }).catch(() => { if (current() === t) failed(errorText(t.source, code, navigator.onLine)); });
       return;
     }
     failed(errorText(current()?.source, code, navigator.onLine));
   },
   blocked() { S.want = false; hooks.paint(); note('브라우저가 자동재생을 막았어요. 재생 버튼을 한 번 눌러 주세요.'); },
   scriptFail() { S.want = false; hooks.paint(); note('YouTube 플레이어를 불러오지 못했어요. 광고 없는 음원은 계속 들을 수 있어요.', true); },
-});
+};
+let castChoice = null, localVolume = null, castLeaving = false;
+export const cast = createCastSender({on:{
+  availability() { hooks.paint(); },
+  connected({resumed}) {
+    castChoice=null; castLeaving=false;
+    if (R.room) {cast.disconnect({stopReceiver:false,suppress:true});return;}
+    localVolume={volume:S.volume,muted:S.muted};
+    const t=current();
+    // Automatic resumes never replace another sender's media.
+    if (resumed) {
+      if (!t || !castDescriptor(t) || !cast.canAdopt(t)) {castLeaving=true;cast.disconnect({stopReceiver:false,suppress:true});return;}
+      engine.load(t,0,false,true,true); hooks.paint(); return;
+    }
+    if (!t || !castDescriptor(t) || !allowedFor(t,S.use)) {castLeaving=true;cast.disconnect({stopReceiver:false,suppress:true});return;}
+    const p=engine.loaded()===t?engine.position():savedPos()||S.podPos[t.id]||0;
+    // The user explicitly chose a speaker: resume paused tracks without surprise.
+    const go=engine.loaded()===t?S.playing||S.want:true;
+    start(p,go);
+  },
+  disconnected(snapshot, explicit, suppress) {
+    const wasRemote=engine.isCast();
+    if (wasRemote) engine.stop();
+    castLeaving=false;castChoice=null;
+    if (localVolume) {Object.assign(S,localVolume);localVolume=null;engine.setVolume(S.volume,S.muted);}
+    const plan=disconnectPlan(snapshot,explicit,suppress);
+    if (!R.room && plan && current()===plan.track) {
+      spot={id:uid(plan.track),pos:Math.floor(plan.position)};store.set('sessionPos',spot);
+      if (!explicit) note('스피커 연결이 끊겼어요. 이 기기에서 재생 버튼을 눌러 이어 들을 수 있어요.',true);
+      start(plan.position,plan.autoplay);
+    } else if (wasRemote) {S.playing=S.want=S.waiting=false;}
+    hooks.paint();
+  },
+  state(playing,waiting) {
+    if (!engine.isCast()) return;
+    S.playing=playing;S.waiting=waiting;
+    if (!waiting) S.want=playing;
+    if (playing) {S.errors=0;remember(current());}
+    hooks.paint();
+  },
+  volume(volume,muted) {if (cast.status().connected && !castLeaving && !R.room) {S.volume=volume;S.muted=muted;hooks.paint();}},
+  ended() {if (engine.isCast()) engineEvents.ended();},
+  stopped() {if (engine.isCast()) {S.want=S.playing=S.waiting=false;hooks.paint();}},
+  error(message) {note(message,true);if(engine.isCast()){S.want=S.playing=S.waiting=false;hooks.paint();}},
+}});
+export const engine = createEngine($('audio'), engineEvents, cast);
+export function castHint(t=current()) {
+  if (R.room) return '같이 듣기 방에서는 Cast를 사용할 수 없어요.';
+  if (castLeaving) return '스피커 연결을 해제하고 있어요.';
+  if (t && (!castDescriptor(t)||!allowedFor(t,S.use))) return CAST_UNSUPPORTED;
+  return cast.status().reason;
+}
+export function castEnabled(t=current()) {
+  const state=cast.status();
+  return !R.room && !castLeaving && !!t && !!castDescriptor(t) && allowedFor(t,S.use) && (state.connected || state.phase==='ready');
+}
+export function castAction() {
+  if (cast.status().connected) {castLeaving=true;if(!cast.disconnect())castLeaving=false;hooks.paint();return;}
+  if (castEnabled()) cast.request();
+}
+export function stopCast() {if(cast.status().connected && !castLeaving) castAction();}
 function failed(text) {
   S.playing = false; S.errors += 1;
   note(text, true);
@@ -80,12 +142,27 @@ function failed(text) {
   const t = current();
   setTimeout(() => { if (current() === t && S.want && !S.playing) step(1, true); }, 1500);
 }
-function start(pos = 0, play = true, auto = false) {
+function start(pos = 0, play = true, auto = false, direction = 1) {
   const t = current();
   if (!t) return;
   clearTimeout(nudge);
   S.playing = S.waiting = false; S.want = play;
   if (!R.room) saveSession();
+  if (castLeaving && !R.room) { S.want=false; hooks.paint(); return; }
+  if (!R.room && cast.status().connected && (!castDescriptor(t) || !allowedFor(t,S.use))) {
+    engine.stop();
+    if (!castChoice) {
+      castChoice=window.confirm(CAST_UNSUPPORTED+'\n\n확인: 이 곡을 건너뛰고 스피커로 계속 듣기\n취소: 연결을 해제하고 폰에서 듣기\n(선택은 연결하는 동안 유지돼요.)')?'skip':'phone';
+    }
+    if (castChoice==='phone') {
+      castLeaving=true;
+      if(!cast.disconnect({override:{track:t,position:pos,playing:play}})){castLeaving=false;S.want=false;}
+      hooks.paint(); return;
+    }
+    const i=nextCastIndex(S.queue,S.index,{direction,auto,repeat:S.repeat,shuffle:S.shuffle,canPlay:x=>castDescriptor(x)&&allowedFor(x,S.use)});
+    if (i<0) { S.want=false; note('이후 스피커로 보낼 수 있는 곡이 없어요.'); hooks.paint(); return; }
+    S.index=i;return start(0,play,auto,direction);
+  }
   if (!allowedFor(t, S.use)) {
     engine.stop();
     return failed('상업 모드에서 쓸 수 없는 라이선스라 재생하지 않았어요.');
@@ -98,7 +175,7 @@ function start(pos = 0, play = true, auto = false) {
   }
   if (!pos && t.source === 'podcast' && !R.room) pos = S.podPos[t.id] || 0;
   hooks.paint(); // 유튜브 창을 먼저 보이게 한 뒤 재생
-  engine.load(t, pos, play);
+  engine.load(t, pos, play, !R.room && cast.status().connected);
   if (play && t.source === 'youtube') nudge = setTimeout(() => { if (!S.playing && S.want) note('재생이 안 되면 영상 창을 한 번 눌러 주세요.'); }, 4000);
   if ('mediaSession' in navigator && t.source !== 'youtube') {
     navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: S.ctx, artwork: [{ src: t.art || '/icon-512.png' }] });
@@ -168,7 +245,7 @@ export function pause() {
   if (R.room) R.room.send({ t: 'set', key: R.key, playing: false, pos: engine.position() });
   engine.pause(); hooks.paint();
 }
-export const isOn = () => S.playing || (S.want && current()?.source === 'youtube');
+export const isOn = () => S.playing || (S.want && (current()?.source === 'youtube' || (engine.isCast() && S.waiting)));
 export const toggle = () => (isOn() ? pause() : resume());
 export function seek(p) {
   const d = engine.duration();
@@ -184,7 +261,7 @@ export function step(d, auto = false) {
   let i = (S.index + d + n) % n;
   if (S.shuffle && n > 1) do { i = Math.floor(Math.random() * n); } while (i === S.index);
   if (!auto) S.errors = 0;
-  S.index = i; start(0, true, auto);
+  S.index = i; start(0, true, auto, d);
 }
 export function removeAt(i) {
   if (R.room) return R.room.send({ t: 'remove', key: S.queue[i].key });
@@ -210,8 +287,8 @@ export function removeDupes() {
   note(n === S.queue.length ? '중복 곡이 없어요.' : `중복 ${n - S.queue.length}곡을 뺐어요.`);
   saveSession(); hooks.render();
 }
-export function setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); S.muted = false; engine.setVolume(S.volume); keep('volume'); hooks.paint(); }
-export function mute() { S.muted = !S.muted; engine.setVolume(S.muted ? 0 : S.volume); hooks.paint(); }
+export function setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); S.muted = false; engine.setVolume(S.volume); if(!engine.isCast()) keep('volume'); hooks.paint(); }
+export function mute() { S.muted = !S.muted; engine.setVolume(S.volume,S.muted); hooks.paint(); }
 export function setRate(r) { S.rate = r; engine.setRate(r); keep('rate'); hooks.paint(); }
 export const repeatMode = () => (R.room ? R.state?.repeat || 'off' : S.repeat);
 export function flipShuffle() {
@@ -287,6 +364,7 @@ setInterval(() => {
 }, 5000);
 
 export function enterRoom(code) {
+  if(cast.status().connected){castLeaving=true;if(!cast.disconnect({suppress:true})){castLeaving=false;return;} }
   leaveRoom(true);
   engine.unlock();
   Object.assign(S, { queue: [], index: -1, want: false, playing: false });

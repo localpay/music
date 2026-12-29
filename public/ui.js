@@ -15,6 +15,8 @@ export const h = (tag, props = {}, ...kids) => {
 const svg = (cls, box, inner) => { const t = document.createElement('template'); t.innerHTML = `<svg class="${cls}" viewBox="${box}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${inner}</svg>`; return t.content.firstChild; };
 const F = 'fill="currentColor"';
 const ICONS = {
+  cast: `<path d="M3 7V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-7M3 11a8 8 0 0 1 8 8M3 15a4 4 0 0 1 4 4M3 19h.1"/>`,
+  castOff: `<path d="M3 7V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-7M3 11a8 8 0 0 1 8 8M3 15a4 4 0 0 1 4 4M3 19h.1M2 2l20 20"/>`,
   check: `<path d="m5 12.500 4.500 4.500L19 7.500"/>`, tune: `<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.500"/><circle cx="8" cy="16" r="2.500"/>`, yt: `<rect x="3" y="6" width="18" height="12" rx="3"/><path ${F} d="M10.500 9.500v5l4-2.500z"/>`,
   file: `<path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>`,
   mute: `<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>`,

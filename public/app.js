@@ -66,9 +66,24 @@ async function openAlternatives(t,retry=false) {
 }
 hooks.alternatives=openAlternatives;
 $('alt-open').onclick=()=>{if(current()&&altResult)showAlternatives(current(),altResult);};
+function paintCast(t) {
+  const status=P.cast.status(), hint=P.castHint(t), enabled=P.castEnabled(t);
+  for (const id of ['mini-cast','t-cast']) {
+    const b=$(id);setIcon(b,'cast');b.disabled=!enabled;b.title=hint;
+    b.setAttribute('aria-label',status.connected?'Cast 연결 해제: '+status.name:'스피커로 전송: '+hint);
+    b.setAttribute('aria-pressed',status.connected);
+    b.onclick=P.castAction;
+  }
+  $('cast-status').textContent=status.connected?status.name+' · '+(enabled?'스피커에서 재생':hint):hint;
+  $('cast-disconnect').hidden=!status.connected;
+  $('cast-disconnect').onclick=P.stopCast;
+  $('mini-cast-disconnect').hidden=!status.connected||enabled;
+  setIcon($('mini-cast-disconnect'),'castOff');$('mini-cast-disconnect').onclick=P.stopCast;
+}
 function paint() {
   const t = current(), yt = t?.source === 'youtube', pod = t?.source === 'podcast', open = now();
   $('mini').hidden = !t;
+  paintCast(t);
   paintAlternatives(t);
   // 유튜브는 재생 중 항상 보이는 창에서만 재생. 창이 꺼지는 것은 멈췄을 때뿐
   $('window').classList.toggle('off', !(yt && (S.want || open)));
@@ -89,7 +104,7 @@ function paint() {
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = on ? 'playing' : 'paused';
   setImg($('mini-art'), artOf(t)); setImg($('now-art'), artOf(t));
   $('mini-title').textContent = $('now-title').textContent = t.title;
-  $('mini-artist').textContent = S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name;
+  $('mini-artist').textContent = P.cast.status().connected ? P.cast.status().name+' · '+(S.waiting?'불러오는 중':S.playing?'스피커 재생':'연결됨') : S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name;
   const a = $('now-artist');
   a.textContent = [t.artist, t.link && `${SOURCES[t.source].site}에서 보기`].filter(Boolean).join(' · ');
   if (t.link) a.href = t.link; else a.removeAttribute('href');
@@ -104,7 +119,7 @@ function paint() {
   for (const id of ['t-room', 'mini-room']) $(id).setAttribute('aria-pressed', Boolean(R.room));
   $('t-sleep').setAttribute('aria-pressed', P.sleeping());
   if (pod) {
-    button('k-left', `${R.room ? 1 : S.rate}x`, `재생 속도 ${R.room ? 1 : S.rate}배`, rateMenu); $('k-left').disabled = Boolean(R.room);
+    button('k-left', `${R.room ? 1 : S.rate}x`, `재생 속도 ${R.room ? 1 : S.rate}배`, rateMenu); $('k-left').disabled = Boolean(R.room || engine.isCast());
     button('k-prev', 'back15', '15초 뒤로', () => seek(engine.position() - 15));
     button('k-next', 'fwd15', '15초 앞으로', () => seek(engine.position() + 15));
     button('k-right', 'next', '다음 회차', () => step(1));
@@ -146,7 +161,7 @@ function tick() {
   times(p, d);
   $('mini-bar').style.setProperty('--p', `${d ? Math.min(100, (p / d) * 100) : 0}%`);
   if (t.source === 'podcast' && S.playing && p > 10) S.podPos[t.id] = Math.floor(p);
-  if (S.playing && loaded?.source !== 'youtube' && d >= p) try { navigator.mediaSession?.setPositionState?.({ duration: d, position: p, playbackRate: t.source === 'podcast' && !R.room ? S.rate : 1 }); } catch { /* 미지원 */ }
+  if (S.playing && loaded?.source !== 'youtube' && d >= p) try { navigator.mediaSession?.setPositionState?.({ duration: d, position: p, playbackRate: t.source === 'podcast' && !R.room && !engine.isCast() ? S.rate : 1 }); } catch { /* 미지원 */ }
 }
 setInterval(tick, 500);
 const savePod = () => { S.podPos = Object.fromEntries(Object.entries(S.podPos).slice(-100)); keep('podPos'); };
@@ -335,6 +350,7 @@ const code = new URLSearchParams(location.search).get('room');
 // 첫 실행이면 취향 고르기부터. 방 초대 링크로 왔거나 다른 화면을 직접 연 경우에는 방해하지 않음
 if (needsTaste() && !code && /^(#\/home|#\/?)?$/.test(location.hash)) history.replaceState(null, '', '#/taste');
 onRoute(); if (!shown) render();
+P.cast.init();
 syncSources().then(refreshJamendo);
 refreshSaved();
 if (code) { history.replaceState(null, '', `/${location.hash}`); P.askJoin(code.toUpperCase().slice(0, 6)); }

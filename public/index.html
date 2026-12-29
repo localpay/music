@@ -32,7 +32,8 @@
         <button id="k-play" class="big" aria-label="재생"></button>
         <button id="k-next" class="ib" aria-label="다음 곡"></button><button id="k-right" class="ib" aria-label="반복"></button>
       </div>
-      <div class="tools"><button id="t-room" class="ib" aria-label="같이 듣기"></button><div id="vol"><button id="t-mute" class="ib" aria-label="음소거"></button><input id="volume" type="range" min="0" max="100" aria-label="음량"></div><button id="t-sleep" class="ib" aria-label="취침 타이머"></button><button id="t-share" class="ib" aria-label="공유"></button><button id="t-queue" class="ib" aria-label="재생목록"></button></div>
+      <div id="cast-line"><span id="cast-status" role="status"></span><button id="cast-disconnect" class="cast-text" type="button" hidden>연결 해제</button></div>
+      <div class="tools"><button id="t-cast" class="ib cast-btn" aria-label="스피커로 전송" disabled></button><button id="t-room" class="ib" aria-label="같이 듣기"></button><div id="vol"><button id="t-mute" class="ib" aria-label="음소거"></button><input id="volume" type="range" min="0" max="100" aria-label="음량"></div><button id="t-sleep" class="ib" aria-label="취침 타이머"></button><button id="t-share" class="ib" aria-label="공유"></button><button id="t-queue" class="ib" aria-label="재생목록"></button></div>
       <div id="about" hidden><b>에피소드 소개</b><p></p></div>
     </div>
   </div>
@@ -44,7 +45,7 @@
 <div id="dock">
   <div id="mini" hidden>
     <button id="mini-open"><img id="mini-art" alt=""><span><b id="mini-title"></b><small id="mini-artist"></small></span></button>
-    <button id="mini-room" class="ib" aria-label="같이 듣기"></button><button id="mini-like" class="ib like" aria-label="좋아요"></button><button id="mini-play" class="ib" aria-label="재생"></button>
+    <button id="mini-cast" class="ib cast-btn" aria-label="스피커로 전송" disabled></button><button id="mini-cast-disconnect" class="ib" aria-label="Cast 연결 해제" hidden></button><button id="mini-room" class="ib" aria-label="같이 듣기"></button><button id="mini-like" class="ib like" aria-label="좋아요"></button><button id="mini-play" class="ib" aria-label="재생"></button>
     <i id="mini-bar"></i>
   </div>
   <nav aria-label="주 메뉴">
