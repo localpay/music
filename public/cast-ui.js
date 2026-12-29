@@ -39,11 +39,19 @@ export function castRequestError(error){
   if(code==='extension_missing'||code==='not_supported')return '이 브라우저에서 Cast 기능을 사용할 수 없어요. Chrome에서 열어 보세요.';
   return 'Google Cast 연결을 완료하지 못했어요. 스피커와 브라우저의 연결 상태를 확인해 주세요.';
 }
-// Android's explicit Chrome handoff. No track, query, device identifiers or credentials.
-export function chromeIntent(origin){
+// Detect actual SDK capability, not a user-agent blacklist. Browser/PWA is context only.
+export function chromeFallback(browser,status,media){
+  return Boolean(browser.android&&!status.connected&&media.ok&&
+    (status.phase==='unsupported'||status.phase==='no-devices'||status.requestError)&&
+    (!browser.chrome||browser.standalone));
+}
+// Android's explicit Chrome handoff. Optional local URL fragment carries a public
+// source reference; no query/stream/credentials and no automatic app launch.
+export function chromeIntent(origin,fragment=''){
   try{
     const u=new URL(origin);
     if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
-    return 'intent://'+u.hostname+'/#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(u.origin+'/')+';end';
+    if(fragment&&(!/^#\/cast-handoff\/[A-Za-z0-9.%_!~*'()\-]+$/.test(fragment)||fragment.length>3800))return null;
+    return 'intent://'+u.hostname+'/'+fragment+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(u.origin+'/')+';end';
   }catch{return null;}
 }

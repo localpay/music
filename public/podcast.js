@@ -11,7 +11,7 @@ export const toTopShow = (e) => ({
 });
 export const toShow = (r) => ({ id: String(r.collectionId), title: r.collectionName, artist: r.artistName || '', art: r.artworkUrl600 || r.artworkUrl100 || '' });
 export const toEpisode = (r) => ({
-  source: 'podcast', id: String(r.trackId), title: r.trackName, artist: r.collectionName,
+  source: 'podcast', id: String(r.trackId), showId: String(r.collectionId||''), title: r.trackName, artist: r.collectionName,
   art: r.artworkUrl600 || r.artworkUrl160 || '', duration: Math.round((r.trackTimeMillis || 0) / 1000),
   link: r.trackViewUrl || '', stream: r.episodeUrl.replace(/^http:/, 'https:'),
   desc: String(r.description || r.shortDescription || '').replace(/<[^>]+>/g, ' ').slice(0, 1500), date: r.releaseDate || '',

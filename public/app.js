@@ -6,9 +6,11 @@ import { parseYouTubeLink } from './commands.js';
 import { parseVoiceCommand, searchVoiceTracks, findLicensedAlternative, resolveCastTarget, sameReceiver, recognitionText } from './voice.js';
 import { SOURCES, badgeOf, uid, unlabeled } from './sources.js';
 import { store } from './storage.js';
-import { browserInfo, castTrackStatus, castControls, chromeIntent } from './cast-ui.js';
+import { browserInfo, castTrackStatus, castControls, chromeIntent, chromeFallback } from './cast-ui.js';
+import { HANDOFF_PREFIX, encodeCastHandoff, decodeCastHandoff, resolveCastHandoff, castHandoffUrl } from './cast-handoff.js';
 import * as P from './player.js';
 import { bindPlaybackLifecycle, isPageHidden, isDirectAudio } from './background.js';
+import { isYouTubeMusicTrack, youtubeMusicUrl, youtubeMusicIntent, youtubeMusicSearch } from './youtube-music.js';
 import { R, S, current, engine, hooks, keep, seek, step } from './player.js';
 import { NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackMenu } from './views.js';
 
@@ -53,7 +55,8 @@ function paintAlternatives(t) {
     // Auto-check YouTube metadata as before; other audio tracks are checked on demand.
     if(yt)findAlternatives(t).then(r=>{if(altKey!==key||!current()||altFor(current())!==key)return;altResult=r;altPending=false;paintAlternatives(t);}).catch(()=>{if(altKey===key){altResult={matches:[],failed:1};altPending=false;paintAlternatives(t);}});
   }
-  $('alt-status').textContent=altPending?altText(null):altResult?altText(altResult):'허가된 동일곡 후보 탐색';
+  const approved=P.approvedBackgroundCandidate();
+  $('alt-status').textContent=approved?'잠금 시 전환 예약: '+approved.title+' · '+SOURCES[approved.source].name:altPending?altText(null):altResult?altText(altResult):'허가된 동일곡 후보 탐색';
   $('alt-open').textContent=altResult?.matches?.length?'후보 보기':altResult?'다시 찾기':'찾기';
   $('alt-open').hidden=altPending;
 }
@@ -61,12 +64,17 @@ function showAlternatives(t,result,{castOnly=false,target=null}={}) {
   const r={...result,matches:castOnly?result.matches.filter(P.canSendTrack):result.matches};
   const subtitle=castOnly?'스피커 전송이 가능한 공개 오디오 후보만 표시해요.':'제목·아티스트·길이가 일치하는 후보입니다. 동일 녹음 및 이용 권리는 원본 출처에서 확인하세요.';
   const body=h('div',{className:'alt-results'},
-    h('p',{textContent:altText(r)}),h('p',{textContent:subtitle+' 자동으로 교체하지 않습니다.'}),
+    h('p',{textContent:altText(r)}),h('p',{textContent:subtitle+' 직접 고른 후보만 잠금 시 자동 전환을 예약할 수 있어요.'}),
     ...r.matches.map(c=>h('div',{className:'alt-choice'},h('b',{textContent:c.title+' · '+c.artist}),
       h('small',{textContent:SOURCES[c.source].name+' · '+c.license+' · '+fmt(c.duration)+(P.canSendTrack(c)?' · Cast 가능':'')}),
       h('a',{href:c.link,target:'_blank',rel:'noopener',textContent:'원본 및 라이선스 확인'}),
       !castOnly&&h('button',{className:'btn alt',type:'button',textContent:'이 음원 재생',onclick:()=>{$('dlg').close();if(current()===t&&!R.room)P.replaceCurrent(c,t);else P.playList([c],0,'허가된 대체 음원 후보');}}),
+      !castOnly&&current()===t&&isYouTubeMusicTrack(t)&&!S.lockMode&&!R.room&&P.canAutoBackgroundPlay(c)&&h('button',{className:'btn alt',type:'button',textContent:'잠금 시 이 오디오로 전환 예약',onclick:()=>{
+        if(P.approveBackgroundCandidate(t,c)){$('dlg').close();note('전환 예약 완료. 영상 재생 중 화면을 잠그면 이 오디오를 처음부터 재생해요.');}
+        else note('곡 또는 이용 조건이 바뀌었어요. 다시 확인해 주세요.',true);
+      }}),
       P.canSendTrack(c)&&!R.room&&h('button',{className:'btn alt',type:'button',textContent:'스피커로 보내기',onclick:()=>openCastIntent({tracks:[c],ctx:'허가된 대체 음원',replaceOriginal:current()===t?t:null,target,play:true})}))),
+    !castOnly&&current()===t&&P.approvedBackgroundCandidate()&&h('button',{className:'btn alt',type:'button',textContent:'대체 음원 전환 예약 취소',onclick:()=>{P.clearBackgroundCandidate();$('dlg').close();note('예약을 취소했어요. 자동 전환 설정은 별도로 끌 수 있어요.');}}),
     h('button',{className:'btn alt',type:'button',textContent:'다시 찾아보기',onclick:()=>openAlternatives(t,true,{castOnly,target})}));
   sheet(castOnly?'Cast 가능한 동일곡 후보':'허가된 대체 음원',body);
 }
@@ -86,14 +94,16 @@ hooks.alternatives=openAlternatives;
 $('alt-open').onclick=()=>{const t=current();if(!t)return;if(altResult?.matches?.length)showAlternatives(t,altResult);else openAlternatives(t,Boolean(altResult));};
 function paintCast(t) {
   const status=P.cast.status(), control=P.castControl(t);
+  const chromeRoute=control.action==='help'&&!R.room&&chromeFallback(browserDetails(),status,control.media);
   for(const id of ['mini-cast','t-cast']){
     const b=$(id);setIcon(b,'cast');b.disabled=false;b.dataset.castState=control.state;b.title=control.reason;
-    b.setAttribute('aria-label',control.action==='help'?'Cast 연결 상태 및 해결 방법: '+control.reason:control.reason);
+    b.setAttribute('aria-label',chromeRoute?'Chrome에서 현재 곡 Cast 연결 이어가기':control.action==='help'?'Cast 연결 상태 및 해결 방법: '+control.reason:control.reason);
+    if(chromeRoute)b.title='Chrome에서 현재 곡 Cast 연결 이어가기';
     b.setAttribute('aria-pressed',String(status.connected&&control.state==='connected'));
     b.setAttribute('aria-busy',String(control.action==='busy'));
     b.onclick=P.castAction;
   }
-  $('cast-status').textContent=(control.action==='busy'?control.reason:status.connected?status.name+' · '+(engine.isCast()?'Cast 버튼을 다시 누르면 휴대폰에서 이어 듣기':'연결 상태 확인'):control.reason)+(S.favoriteSpeaker?' · 즐겨찾기 '+S.favoriteSpeaker.name:'');
+  $('cast-status').textContent=(control.action==='busy'?control.reason:status.connected?status.name+' · '+(engine.isCast()?'Cast 버튼을 다시 누르면 휴대폰에서 이어 듣기':'연결 상태 확인'):chromeRoute?'이 환경에서 Cast 연결이 안 되면 Chrome으로 이어 듣기':control.reason)+(S.favoriteSpeaker?' · 즐겨찾기 '+S.favoriteSpeaker.name:'');
   $('cast-manage').onclick=speakerSheet;
   $('cast-disconnect').hidden=!status.connected;
   $('cast-disconnect').disabled=control.action==='busy';
@@ -103,17 +113,103 @@ function paintCast(t) {
   $('mini-cast-disconnect').hidden=true;
   updateCastDiagnostic();
 }
+// Navigation is always a real, foreground user click. Never dispatch an
+// Intent on screen-off, a timer callback, or completion of an async search.
+function wireYouTubeMusic(link,t,{web=false,find=false}={}){
+  let pos=P.savedPos();
+  try{if(engine.loaded()&&uid(engine.loaded())===uid(t)){const live=engine.position();if(Number.isFinite(live))pos=live;}}catch{}
+  const url=youtubeMusicUrl(t,pos),search=youtubeMusicSearch(t),android=browserDetails().android;
+  if(find){link.hidden=!search;if(!search){link.removeAttribute('href');return;}}
+  link.href=find?search:url;link.target=android&&!find&&!web?'_self':'_blank';
+  link.onclick=e=>{
+    if(!e.isTrusted){e.preventDefault();return;}
+    const handoff=P.prepareYouTubeMusicHandoff(t);
+    if(!handoff){e.preventDefault();note('현재 곡을 확인할 수 없어요. 연결 상태를 확인해 주세요.',true);return;}
+    const next=find?youtubeMusicSearch(handoff.track):android&&!web?
+      youtubeMusicIntent(handoff.track,handoff.position):handoff.url;
+    if(!next){e.preventDefault();return;}
+    e.currentTarget.href=next;
+    note('YouTube Music에서 재생을 확인한 뒤 화면을 잠그세요.');
+  };
+}
+function showLockChoice(t=current()){
+  if(!isYouTubeMusicTrack(t)||current()!==t||isPageHidden()||!P.lockApplies())return;
+  const key=altFor(t),dialog=$('dlg');
+  const status=h('p',{role:'status',textContent:'허가된 동일곡 후보 확인 중…'});
+  const choices=h('div',{className:'lock-choices'});
+  const official=h('a',{className:'btn',target:'_blank',rel:'noopener',textContent:'YouTube Music에서 현재 곡 이어 듣기'});
+  const web=h('a',{className:'btn alt',target:'_blank',rel:'noopener',textContent:'공식 웹 링크로 열기'});
+  wireYouTubeMusic(official,t);wireYouTubeMusic(web,t,{web:true});
+  const check=()=>dialog.open&&choices.isConnected&&current()===t&&P.lockApplies()&&!isPageHidden()&&altFor(t)===key;
+  const button=(label,fn)=>h('button',{className:'btn alt',type:'button',textContent:label,onclick:fn});
+  sheet('화면 끄고 듣기',h('p',{textContent:t.title+' · '+(t.artist||'YouTube')}),
+    h('div',{className:'lock-choices'},official,web,
+      h('p',{textContent:'공식 앱에서 재생을 확인한 뒤 화면을 잠그세요. 음악은 일반적으로 Premium이 필요해요.'}),
+      status,choices,
+      S.queue.some(P.canLockPlay)&&button('재생목록의 다음 오디오 곡 듣기',()=>{if(P.playLockQueue(t))dialog.close();}),
+      button('공개 오디오 직접 검색',()=>{if(current()!==t)return;dialog.close();go('#/search/all/'+encodeURIComponent(t.title));}),
+      button('잠금 모드 끄고 영상 재생',()=>{if(current()!==t||!P.setLockMode(false))return;dialog.close();P.resume();})));
+  findAlternatives(t).then(r=>{
+    if(!check())return;
+    const candidates=r.matches.filter(P.canLockPlay);
+    status.textContent=candidates.length?'허가된 동일곡 후보 · 원본/라이선스 확인 후 선택':r.insufficient?'곡 정보가 부족해 동일곡을 대조할 수 없어요.':r.failed?'일부 제공처에 연결하지 못했어요. 일치 후보 없음.':'확인된 동일곡 후보가 없어요.';
+    choices.replaceChildren(...candidates.map(c=>h('div',{className:'alt-choice'},
+      h('b',{textContent:c.title+' · '+c.artist}),h('small',{textContent:SOURCES[c.source].name+' · '+c.license+' · '+fmt(c.duration)}),
+      h('a',{href:c.link,target:'_blank',rel:'noopener',textContent:'원본 및 라이선스 확인'}),
+      button('이 오디오로 바꿔 처음부터 재생',()=>{if(check()&&P.playLockCandidate(t,c))dialog.close();else note('현재 곡 또는 이용 조건이 바뀌었어요.',true);}))));
+  }).catch(()=>{if(check())status.textContent='동일곡 대체 음원을 찾지 못했어요. 공식 앱을 이용하거나 공개 오디오를 직접 검색하세요.';});
+}
+hooks.lockChoice=showLockChoice;
+function lockAction(){
+  const t=current();if(!t)return;
+  if(!isYouTubeMusicTrack(t)&&S.lockMode){if(P.setLockMode(false))note('잠금 재생 우선 모드를 껐어요.');return;}
+  if(!P.setLockMode(true))return note('스피커나 같이 듣기 연결을 해제한 후 이용해 주세요.');
+  if(isYouTubeMusicTrack(t))return showLockChoice(t);
+  if(P.canLockPlay(t)){
+    if(!P.isOn())P.resume();
+    note('잠금 재생 우선 모드를 켰어요. 소리가 나면 화면을 잠그세요.');
+  }else note('이 오디오는 재생할 수 없어요. 다른 곡을 선택해 주세요.',true);
+}
+function toggleAutoBackground(){
+  if(!P.setAutoBackground(!S.autoBackground))return note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');
+  note(S.autoBackground?'자동 전환 켜짐 · 잠금 재생 우선 모드 대신 화면이 숨겨질 때 전환해요.':'백그라운드 자동 전환을 껐어요.');
+  if(route().name==='search'&&!now())render();
+}
+function paintYouTubeMusic(t){
+  const available=!!t&&!R.room&&!P.cast.status().connected&&!P.cast.status().ending;
+  const visible=available&&isYouTubeMusicTrack(t);
+  $('yt-music-panel').hidden=$('mini-yt-music').hidden=!visible;
+  $('lock-dock').hidden=$('now-lock-mode').hidden=$('now-auto-switch').hidden=!available;
+  $('mini-auto-switch').hidden=!visible;
+  for(const id of ['mini-auto-switch','now-auto-switch']){
+    const b=$(id);b.textContent=(id==='mini-auto-switch'?'자동 전환':'백그라운드 자동 전환')+(S.autoBackground?' 켜짐':' 켜기');
+    b.setAttribute('aria-pressed',String(S.autoBackground));b.title='영상 재생 중 화면이 숨겨지면 예약한 오디오 또는 다음 오디오 곡으로 전환';
+    b.onclick=toggleAutoBackground;
+  }
+  document.body.classList.toggle('ytmusic',available);
+  for(const id of ['mini-lock-mode','now-lock-mode']){
+    const b=$(id);b.textContent=visible?'화면 끄고 듣기 · 재생 선택':S.lockMode?'잠금 모드 켜짐 · 끄기':'화면 끄고 듣기 · 켜기';
+    b.setAttribute('aria-pressed',String(S.lockMode));b.onclick=lockAction;
+  }
+  if(!visible){
+    for(const id of ['mini-yt-music','now-yt-music','yt-music-web','yt-music-find'])$(id).removeAttribute('href');
+    return;
+  }
+  for(const id of ['mini-yt-music','now-yt-music','yt-music-web','yt-music-find'])wireYouTubeMusic($(id),t,{web:id==='yt-music-web',find:id==='yt-music-find'});
+}
 function paint() {
   if(isPageHidden())return; // playback/session updates run in player.js even while locked
   const t = current(), yt = t?.source === 'youtube', pod = t?.source === 'podcast', open = now();
   $('mini').hidden = !t;
   paintCast(t);
   paintAlternatives(t);
+  paintYouTubeMusic(t);
   // 유튜브는 재생 중 항상 보이는 창에서만 재생. 창이 꺼지는 것은 멈췄을 때뿐
-  $('window').classList.toggle('off', !(yt && (S.want || open)));
-  document.body.classList.toggle('float', Boolean(yt && S.want));
+  const video=yt&&!P.lockApplies();
+  $('window').classList.toggle('off', !(video && (S.want || open)));
+  document.body.classList.toggle('float', Boolean(video && S.want));
   document.body.classList.toggle('has', Boolean(t));
-  $('slot').classList.toggle('yt', Boolean(yt));
+  $('slot').classList.toggle('yt', Boolean(video));
   document.querySelectorAll('[data-shuffle]').forEach((b) => b.setAttribute('aria-pressed', S.shuffle));
   document.querySelectorAll('[data-like]').forEach((b) => b.setAttribute('aria-pressed', S.likes.some((l) => uid(l) === b.dataset.like)));
   setIcon($('t-mute'), S.muted || !S.volume ? 'mute' : 'volume');
@@ -125,7 +221,7 @@ function paint() {
   const on = P.isOn();
   document.querySelectorAll('[data-toggle=now]').forEach((b) => { setIcon(b, on ? 'pause' : 'play'); b.setAttribute('aria-label', on ? '일시정지' : `${t.title} 이어 듣기`); });
   for (const id of ['mini-play', 'k-play']) { setIcon($(id), on ? 'pause' : 'play'); $(id).setAttribute('aria-label', on ? '일시정지' : '재생'); $(id).onclick = P.toggle; }
-  $('background-status').textContent=yt?'YouTube · 화면을 켠 상태에서 재생':engine.isCast()?'스피커 연결 · 화면을 잠가도 현재 곡 재생':isDirectAudio(t)?(P.mediaSessionSupported()?'화면 잠금 재생 · 잠금화면에서 조작':'화면 잠금 재생 · 잠금화면 조작은 브라우저에 따라 다름'):'';
+  $('background-status').textContent=yt?(P.lockApplies()?'잠금 모드 · 재생 경로를 선택해 주세요':P.autoBackgroundApplies()?'자동 전환 대기 · '+(P.approvedBackgroundCandidate()?'예약한 오디오':'다음 오디오 곡'):'YouTube · 웨이브룸에서는 화면을 켜고 듣기'):engine.isCast()?'스피커 연결 · 화면을 잠가도 현재 곡 재생':isDirectAudio(t)?(P.mediaSessionSupported()?'화면 잠금 재생 · 잠금화면에서 조작':'화면 잠금 재생 · 잠금화면 조작은 브라우저에 따라 다름'):'';
   setImg($('mini-art'), artOf(t)); setImg($('now-art'), artOf(t));
   $('mini-title').textContent = $('now-title').textContent = t.title;
   $('mini-artist').textContent = P.cast.status().ending ? '휴대폰으로 가져오는 중…' : P.cast.status().connected ? P.cast.status().name+' · Cast 버튼으로 폰 재생' : S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name;
@@ -211,6 +307,15 @@ function render() {
 function go(to, replace) { if (location.hash === to) render(); else if (replace) { history.replaceState(null, '', to); onRoute(); } else location.hash = to; }
 let wasOpen = false;
 function onRoute() {
+  if(location.hash.startsWith(HANDOFF_PREFIX)){
+    const ref=decodeCastHandoff(location.hash);
+    // The fragment is never sent to the server; remove it immediately from URL/history.
+    history.replaceState(null,'',location.pathname+location.search+'#/home');
+    onRoute();
+    if(ref&&!new URLSearchParams(location.search).has('room'))showIncomingCastHandoff(ref);
+    else note('이어 듣기 주소가 만료되었거나 올바르지 않아요. 원래 앱에서 다시 시도해 주세요.',true);
+    return;
+  }
   const open = location.hash === '#/now' && Boolean(current());
   if (location.hash === '#/now' && !open) return go('#/home', true);
   document.body.classList.toggle('now', open);
@@ -228,11 +333,11 @@ async function search(q, source = 'all', play = false) {
   q = q.trim();
   const link = parseYouTubeLink(q);
   try {
-    if (link) { // 링크를 직접 붙여넣은 경우에만 토글과 상관없이 유튜브 재생
-      engine.prepareYouTube();
+    if (link) { // 잠금 모드에서는 공식 영상 대신 재생 경로 선택 안내
+      if(!P.lockApplies())engine.prepareYouTube();
       note('YouTube 링크를 여는 중이에요.');
       const ts = await resolveLink(link);
-      if (ts[0]?.title === 'YouTube 영상' && !ts[0].artist) note('검색 API 키가 없어 공식 플레이어로 영상 링크만 열어요.');
+      if (ts[0]?.title === 'YouTube 영상' && !ts[0].artist) note('검색 API 키가 없어 공식 영상 링크만 사용할 수 있어요.');
       if (!ts.length) return note('외부 재생이 허용되지 않은 영상이에요. YouTube에서 열어 주세요.', true);
       if (link.list && R.room) return P.playAll(ts);
       return P.playList(ts, link.v ? Math.max(0, ts.findIndex((t) => t.id === link.v)) : 0, 'YouTube 링크');
@@ -260,7 +365,7 @@ function browserDetails(){
 }
 function updateCastDiagnostic(){
   if(!diagnostic||!diagnostic.box.isConnected||!$('dlg').open)return;
-  const {t,box,mediaLine,networkLine,primary,problem,intent}=diagnostic;
+  const {t,box,mediaLine,networkLine,primary,problem,intent,chromeLink,copyLink,chromeMessage,browser}=diagnostic;
   const status=P.cast.status(),changed=!intent?.tracks&&t!==current();
   const state=castControls(status,t,{use:S.use,room:!!R.room});
   mediaLine.textContent='현재 음원: '+(changed?'곡이 변경됐어요. 다시 확인해 주세요.':state.media.reason);
@@ -270,15 +375,82 @@ function updateCastDiagnostic(){
   primary.hidden=!state.canChoose||changed||!state.media.ok||Boolean(R.room);
   primary.textContent=status.phase==='no-devices'?'Google Cast 기기 선택 다시 시도':'Google Cast 기기 선택';
   box.dataset.castState=state.state;
+  const canTransfer=browser.android&&state.media.ok&&!changed&&!R.room&&!status.connected&&!status.ending;
+  chromeLink.hidden=copyLink.hidden=chromeMessage.hidden=!canTransfer;
+  const preferred=chromeFallback(browser,status,state.media);
+  chromeLink.classList.toggle('alt',!preferred);
+  chromeMessage.textContent=preferred?'Chrome에서 정상 연결되는 경우 이 브라우저 또는 설치 앱의 Cast 기능 차이일 수 있어요. 현재 곡과 위치를 Chrome으로 가져가세요. 원래 앱은 일시정지됩니다.':'Chrome 탭으로 현재 곡을 가져가면 원래 앱은 일시정지됩니다.';
+  primary.classList.toggle('alt',preferred);
 }
 async function copyWaveRoomAddress(){
   const url=location.origin+'/';
   try{await navigator.clipboard.writeText(url);note('웨이브룸 주소를 복사했어요. Chrome 주소창에 붙여넣으세요.');}
   catch{sheet('웨이브룸 주소',h('p',{textContent:'주소를 길게 눌러 복사한 뒤 Chrome 주소창에 붙여넣으세요.'}),h('input',{type:'url',value:url,readOnly:true,onclick:e=>e.target.select()}));}
 }
+// The click itself opens Chrome. Never launch another browser automatically.
+function transferHash(t,intent){
+  if(R.room||P.cast.status().connected)return null;
+  const same=current()&&uid(current())===uid(t);
+  const active=same&&engine.loaded()&&uid(engine.loaded())===uid(t);
+  const position=active?engine.position():same?P.savedPos():0;
+  return encodeCastHandoff(t,{position,playing:intent?.play===true||Boolean(active&&(S.playing||S.want)),use:S.use});
+}
+function pauseForChrome(){
+  if(S.playing||S.want||S.waiting){P.checkpoint(true);P.pause();}
+}
+function launchChromeHandoff(event,t,intent){
+  if(!intent?.tracks&&current()!==t){event.preventDefault();return note('선택한 곡이 바뀌었어요. 다시 Cast 버튼을 눌러 주세요.');}
+  const hash=transferHash(t,intent), url=hash&&chromeIntent(location.origin,hash);
+  if(!url){event.preventDefault();return note('현재 곡을 Chrome으로 전달할 수 없어요. 다시 곡을 선택해 주세요.',true);}
+  event.currentTarget.href=url;pauseForChrome();
+  note('Chrome에서 이어 듣기 창을 확인하세요. 열리지 않으면 현재 곡 주소를 복사해 Chrome 주소창에 붙여넣으세요.');
+}
+async function copyCastHandoff(t,intent){
+  if(!intent?.tracks&&current()!==t)return note('선택한 곡이 바뀌었어요. 다시 확인해 주세요.');
+  const revision=P.playRevision();
+  const hash=transferHash(t,intent),url=hash&&castHandoffUrl(location.origin,hash);
+  if(!url)return note('이어 듣기 주소를 만들 수 없어요.',true);
+  try{await navigator.clipboard.writeText(url);if(revision===P.playRevision())pauseForChrome();note('현재 곡 주소를 복사했어요. Chrome 주소창에 붙여넣으세요.');}
+  catch{sheet('Chrome에서 현재 곡 이어 듣기',h('p',{textContent:'주소를 복사해 Chrome 주소창에 직접 붙여넣으세요. 원래 앱은 일시정지한 뒤 이동해 주세요.'}),h('input',{type:'url',value:url,readOnly:true,onclick:e=>e.target.select()}),h('button',{className:'btn alt',textContent:'원래 앱 일시정지',onclick:pauseForChrome}));}
+}
+let receiveEpoch=0;
+async function showIncomingCastHandoff(ref){
+  const epoch=++receiveEpoch;
+  const body=h('div',{className:'cast-diagnostic'},h('p',{role:'status',textContent:'공식 음원 목록에서 같은 곡을 확인하는 중…'}));
+  sheet('현재 곡 이어 듣기',body);
+  try{
+    const result=await resolveCastHandoff(ref,{api,use:S.use});
+    if(epoch!==receiveEpoch||!body.isConnected||!$('dlg').open)return;
+    if(!result)throw new Error('미확인 곡');
+    const {position,...t}=result;
+    const choose=(toCast)=>{
+      if(!P.canSendTrack(t))return note('현재 이용 모드에서 허용되지 않는 음원이에요.',true);
+      if(P.cast.status().connected||R.room)return note('이 브라우저의 기존 스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.',true);
+      if(toCast){
+        const st=P.cast.refresh();
+        if(!['ready','no-devices'].includes(st.phase))return note(st.reason+' Chrome 일반 탭인지 확인해 주세요.',true);
+      }
+      if(!P.selectCastHandoff(t,position))return note('현재 곡을 가져오지 못했어요.',true);
+      $('dlg').close();go('#/now',true);
+      // Must stay in the user's click stack to open the official CAF chooser.
+      if(toCast)P.requestCastIntent({play:ref.playing,allowDiscovery:true}).then(ok=>{if(!ok&&P.cast.status().requestError)hooks.castRequestFailed?.();});
+      else P.resume();
+    };
+    body.replaceChildren(h('div',{className:'cast-diag-card'},h('b',{textContent:t.title}),h('p',{textContent:t.artist+' · '+SOURCES[t.source].name}),
+      h('p',{textContent:'이어서 들을 위치: '+fmt(position)+' · '+(ref.playing?'재생':'일시정지')})),
+      h('button',{className:'btn',type:'button',textContent:'Nest Mini에 연결',onclick:()=>choose(true)}),
+      h('button',{className:'btn alt',type:'button',textContent:'휴대폰에서 재생',onclick:()=>choose(false)}),
+      h('p',{textContent:'스피커는 Google의 기기 선택 창에서 선택하세요. 이 브라우저의 현재 재생목록은 선택 시 이 곡으로 교체됩니다. 원래 앱의 목록은 유지됩니다.'}),
+      item('down','취소',()=>{}));
+  }catch{
+    if(epoch!==receiveEpoch||!body.isConnected||!$('dlg').open)return;
+    body.replaceChildren(h('p',{textContent:'공식 제공처에서 같은 곡을 확인하지 못했어요. 음원이 삭제되었거나 검색 결과가 달라졌을 수 있습니다. 다른 곡으로 자동 바꾸지 않아요.'}),
+      h('button',{className:'btn alt',textContent:'곡명으로 직접 검색',onclick:()=>{$('dlg').close();go('#/search/'+ref.source+'/'+encodeURIComponent(ref.title||ref.artist));}}),item('down','닫기',()=>{}));
+  }
+}
 function castDiagnostic({t=current(),intent=null,target=null}={}){
   const browser=browserDetails(),status=P.cast.status();
-  const mode=browser.standalone?' · 홈 화면 앱':'';
+  const mode=browser.standalone?' · 홈 화면 앱(PWA)':'';
   const source=t?SOURCES[t.source]?.name||t.source:'선택 없음';
   const mediaLine=h('p',{className:'cast-diag-line'}),networkLine=h('p',{className:'cast-diag-line','role':'status'}),problem=h('p',{className:'cast-diag-error',hidden:true});
   const primary=h('button',{className:'btn',type:'button',hidden:true,onclick:()=>{
@@ -289,23 +461,27 @@ function castDiagnostic({t=current(),intent=null,target=null}={}){
     $('dlg').close();
     P.requestCastIntent({...intent,play:intent?.play??false,allowDiscovery:true}).then(ok=>{if(!ok&&P.cast.status().requestError&&!$('dlg').open)castDiagnostic({t,intent,target});});
   }});
+  const chromeLink=h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin)||'#',hidden:true,textContent:'Chrome에서 현재 곡 이어 듣기',onclick:e=>launchChromeHandoff(e,t,intent)});
+  const copyLink=h('button',{className:'btn alt',type:'button',hidden:true,textContent:'현재 곡 주소 복사',onclick:()=>copyCastHandoff(t,intent)});
+  const chromeMessage=h('p',{className:'cast-diag-line',hidden:true});
   const box=h('div',{className:'cast-diagnostic'},h('div',{className:'cast-diag-card'},h('b',{textContent:'연결 상태 확인'}),h('p',{textContent:'브라우저: '+browser.name+mode}),h('p',{textContent:'선택한 곡: '+(t?.title||'없음')+' · '+source}),mediaLine,networkLine,intent?.expected&&h('p',{textContent:'요청한 스피커: '+intent.expected.name}),Boolean(R.room)&&h('p',{textContent:'같이 듣기 중에는 Cast를 연결할 수 없어요.'}),problem),
-    primary,h('button',{className:'btn alt',type:'button',textContent:'연결 상태 다시 확인',onclick:()=>{P.cast.refresh({retry:true});updateCastDiagnostic();}}),
+    chromeMessage,chromeLink,primary,copyLink,
+    h('button',{className:'btn alt',type:'button',textContent:'연결 상태 다시 확인',onclick:()=>{P.cast.refresh({retry:true});updateCastDiagnostic();}}),
     status.connected&&item('castOff','휴대폰에서 이어 듣기',P.stopCast),
-    browser.android&&chromeIntent(location.origin)&&h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin),textContent:'Google Chrome에서 열기'}),
+    browser.android&&!castTrackStatus(t,S.use).ok&&chromeIntent(location.origin)&&h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin),textContent:'Google Chrome에서 열기'}),
     h('button',{className:'btn alt',type:'button',textContent:'웨이브룸 주소 복사',onclick:copyWaveRoomAddress}),
     t&&!castTrackStatus(t,S.use).ok&&t.source!=='podcast'&&item('search','허가된 동일곡 후보 찾기',()=>openAlternatives(t,false,{castOnly:true,target})),
     t&&!castTrackStatus(t,S.use).ok&&item('search','전송 가능한 공개 오디오 찾기',()=>findCastAudio(t)),
     h('h3',{textContent:'Nest Mini 연결 방법'}),
     h('p',{textContent:'1. 휴대폰과 Nest Mini를 같은 Wi-Fi에 연결하고 Google Home 앱에서 스피커가 표시되는지 확인하세요.'}),
-    h('p',{textContent:browser.samsung||browser.webview?'2. '+browser.name+'에서는 Cast SDK가 동작하지 않을 수 있어요. Google Chrome에서 웨이브룸을 열고 다시 시도하세요.':'2. Cast를 지원하는 최신 Chrome에서 열고 기기 아이콘을 다시 누르세요. 홈 화면 앱에서 안 되면 Chrome 탭에서 먼저 확인하세요.'}),
+    h('p',{textContent:browser.samsung||browser.webview?'2. '+browser.name+'에서는 Cast SDK가 동작하지 않을 수 있어요. Google Chrome에서 웨이브룸을 열고 다시 시도하세요.':'2. Cast를 지원하는 최신 Chrome에서 열고 기기 아이콘을 다시 누르세요. 홈 화면 앱에서 안 되면 위의 현재 곡 이어 듣기를 눌러 Chrome 일반 탭으로 이동하세요. 설치 앱 안에서 Cast SDK를 강제로 켤 수는 없어요.'}),
     h('h3',{textContent:'블루투스로 듣기'}),
     h('p',{textContent:'“헤이 구글, 블루투스 페어링”이라고 말한 뒤, 휴대폰 설정 → 블루투스에서 Nest Mini를 선택하세요. 연결되면 웨이브룸의 정상 재생 소리가 스피커에서 들려요.'}),
     h('a',{className:'cast-diag-link',href:'https://support.google.com/googlehome/answer/7381505?hl=ko',target:'_blank',rel:'noopener',textContent:'Google 공식 블루투스 연결 도움말'}),
     h('a',{className:'cast-diag-link',href:'https://support.google.com/googlecast/answer/3249268?hl=ko',target:'_blank',rel:'noopener',textContent:'Google Cast 기기 미발견 도움말'}),
     !status.connected&&item('refresh','페이지 새로고침 (재생 중이면 중단될 수 있어요)',()=>{P.checkpoint(true);location.reload();}),
     item('down','닫기',()=>{}));
-  diagnostic={t,box,mediaLine,networkLine,problem,primary,intent};
+  diagnostic={t,box,mediaLine,networkLine,problem,primary,intent,chromeLink,copyLink,chromeMessage,browser};
   sheet('Nest Mini · 스피커 연결',box);
   updateCastDiagnostic();
 }
@@ -521,7 +697,7 @@ export async function syncSources() {
 }
 hooks.syncSources = syncSources;
 engine.setVolume(S.volume); engine.setRate(S.rate);
-if (current()?.source === 'youtube') engine.prepareYouTube();
+if (current()?.source === 'youtube'&&!P.lockApplies()) engine.prepareYouTube();
 const code = new URLSearchParams(location.search).get('room');
 // 첫 실행이면 취향 고르기부터. 방 초대 링크로 왔거나 다른 화면을 직접 연 경우에는 방해하지 않음
 if (needsTaste() && !code && /^(#\/home|#\/?)?$/.test(location.hash)) history.replaceState(null, '', '#/taste');

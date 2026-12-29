@@ -80,15 +80,15 @@ export function createMediaControls({session=globalThis.navigator?.mediaSession,
   return {sync,clear,supported:Boolean(session),active:()=>enabled};
 }
 
-// Visibility/freeze/pagehide are checkpoints only. The caller explicitly pauses
-// video on hidden; audio is never stopped or force-started here.
+// Pass the event reason so the caller may opt in to an already authorized
+// audio transition on visibilitychange only; pagehide/freeze never initiate it.
 export function bindPlaybackLifecycle({doc=globalThis.document,win=globalThis.window,onHidden=()=>{},onVisible=()=>{},checkpoint=()=>{}}={}){
   const records=[];
   function add(target,event,fn){if(target?.addEventListener){target.addEventListener(event,fn);records.push([target,event,fn]);}}
-  const hidden=()=>{checkpoint();onHidden();};
+  const hidden=reason=>{checkpoint();onHidden(reason);};
   const visible=()=>{if(!isPageHidden(doc))onVisible();};
-  add(doc,'visibilitychange',()=>isPageHidden(doc)?hidden():visible());
-  add(win,'pagehide',hidden);
+  add(doc,'visibilitychange',()=>isPageHidden(doc)?hidden('visibilitychange'):visible());
+  add(win,'pagehide',()=>hidden('pagehide'));
   add(doc,'freeze',checkpoint);
   add(win,'pageshow',visible);
   add(doc,'resume',visible);

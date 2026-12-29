@@ -104,7 +104,7 @@ function createYouTube(on) {
     play() { if(isPageHidden())return; if (ready) yt.playVideo(); else if (pending) pending[2] = true; },
     pause() { if (ready) yt.pauseVideo(); else if (pending) pending[2] = false; },
     seek(p) { if (ready) yt.seekTo(p, true); else if (pending) pending[1] = p; },
-    position: () => (ready && yt.getCurrentTime?.()) || 0,
+    position: () => (ready ? yt.getCurrentTime?.() : pending?.[1]) || 0,
     duration: () => (ready && yt.getDuration?.()) || 0,
     setVolume(v) { volume = v; if (ready) yt.setVolume(v); },
   };

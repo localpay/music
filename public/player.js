@@ -3,7 +3,10 @@ import { $, h, ask, item, note, pickFiles, share, sheet } from './ui.js';
 import { api, refreshTracks, setUse } from './data.js';
 import { allowedFor } from './license.js';
 import { createEngine } from './engine.js';
-import { createMediaControls, isPageHidden, nextBackgroundIndex } from './background.js';
+import { isYouTubeMusicTrack, youtubeMusicPosition, youtubeMusicUrl } from './youtube-music.js';
+import { createMediaControls, isPageHidden, nextBackgroundIndex, isDirectAudio } from './background.js';
+import { matchAlternatives } from './alternatives.js';
+import { cleanTrack } from './track.js';
 import { createCastSender } from './cast-sender.js';
 import { castDescriptor, CAST_UNSUPPORTED, disconnectPlan, nextCastIndex } from './cast-policy.js';
 import { receiverInfo, validFavorite, sameReceiver } from './voice.js';
@@ -21,7 +24,7 @@ const saved = store.get('session', null);
 export const S = {
   queue: saved?.queue || [], index: saved?.index ?? -1, ctx: saved?.ctx || '', playing: false, want: false, waiting: false, errors: 0,
   shuffle: store.get('shuffle', false), repeat: store.get('repeat', 'off'), volume: store.get('volume', 80), muted: false, rate: store.get('rate', 1),
-  adFree: store.get('adFree', true), likes: store.get('likes', []), history: store.get('history', []), playlists: store.get('playlists', []),
+  adFree: store.get('adFree', true), lockMode: store.get('lockMode',false)===true, autoBackground:store.get('autoBackground',false)===true, likes: store.get('likes', []), history: store.get('history', []), playlists: store.get('playlists', []),
   podPos: store.get('podPos', {}), recent: store.get('recent', []), me: store.get('me', null),
   recs: store.get('recs', {}), daily: store.get('daily', null), weekly: store.get('weekly', null), activity: store.get('activity', null),
   use: store.get('use', 'personal') === 'commercial' ? 'commercial' : 'personal', sources: store.get('sources', ['audius', 'archive', 'commons']),
@@ -45,7 +48,7 @@ export function savePos() {
 }
 
 /* ---------- 재생 ---------- */
-let nudge, sleepTimer = null, sleepEnd = false, backgroundNotice='', lastCheckpoint=0, checkpointKey='';
+let nudge, sleepTimer = null, sleepEnd = false, backgroundNotice='', lastCheckpoint=0, checkpointKey='', backgroundApproval=null;
 export const sleeping = () => Boolean(sleepTimer || sleepEnd);
 
 const engineEvents = {
@@ -79,7 +82,7 @@ const engineEvents = {
     }
     failed(errorText(current()?.source, code, navigator.onLine));
   },
-  blocked() { S.want = S.playing = S.waiting = false; checkpoint(true); notify(); note('브라우저가 자동재생을 막았어요. 재생 버튼을 한 번 눌러 주세요.'); },
+  blocked() { S.want = S.playing = S.waiting = false; checkpoint(true); notify(); const message='브라우저가 자동재생을 막았어요. 화면을 켜고 재생 버튼을 한 번 눌러 주세요.';if(isPageHidden())backgroundNotice=message;else note(message); },
   scriptFail() { S.want = false; notify(); note('YouTube 플레이어를 불러오지 못했어요. 광고 없는 음원은 계속 들을 수 있어요.', true); },
 };
 let castChoice = null, localVolume = null, castLeaving = false, castRejected=false, pendingCast=null, revision=0;
@@ -174,10 +177,43 @@ export function checkpoint(force=false){
     S.podPos=Object.fromEntries(Object.entries(S.podPos).slice(-100));keep('podPos');
   }
 }
-export function onBackground(){
-  if(current()?.source==='youtube' && !engine.isCast()){
+export function onBackground(reason='visibilitychange'){
+  const t=current();
+  if(t?.source==='youtube' && !engine.isCast()){
+    // Only confirmed, actively playing video is eligible. A user pause or
+    // failed/pending play is never a reason to start a different audio track.
+    const wasActive=S.want||S.playing||S.waiting;
+    const active=S.want&&S.playing&&engine.loaded()===t;
+    const eligible=reason==='visibilitychange'&&isPageHidden()&&active&&autoBackgroundApplies();
+    let candidate=null,index=-1;
+    if(eligible){
+      const approval=backgroundApproval;
+      // No asynchronous lookup, navigation, or unapproved substitution here.
+      if(approval?.original===t&&S.sources.includes(approval.candidate.source)){
+        const [validated]=matchAlternatives(t,[approval.candidate],S.use);
+        if(validated&&canAutoBackgroundPlay(validated))candidate=validated;
+      }
+      if(!candidate)index=nextBackgroundIndex(S.queue,S.index,{auto:true,repeat:S.repeat,shuffle:S.shuffle,canPlay:canAutoBackgroundPlay});
+    }
+    clearTimeout(nudge);
+    if(eligible&&(candidate||index>=0)){
+      // Stop and deactivate the iframe before selecting local/direct audio.
+      // Repeated hidden/pagehide events cannot advance this audio a second time.
+      revision++;checkpoint(true);S.want=S.playing=S.waiting=false;engine.stop();backgroundApproval=null;
+      if(candidate){
+        const next=S.queue[S.index+1];
+        if(next&&uid(next)===uid(candidate))S.index++;
+        else {S.queue.splice(S.index+1,0,candidate);S.index++;}
+        // Use the revalidated authorized stream even if it was already queued.
+        S.queue[S.index]=candidate;
+        backgroundNotice='화면이 보이지 않아 선택해 둔 대체 오디오를 처음부터 재생 요청했어요.';
+      }else{
+        S.index=index;backgroundNotice='화면이 보이지 않아 재생목록의 다음 오디오로 전환 요청했어요.';
+      }
+      S.errors=0;start(0,true,true,1,true);return;
+    }
     S.want=S.playing=S.waiting=false;engine.pause();
-    backgroundNotice='화면이 꺼지면 YouTube 공식 영상은 멈춰요. 공개 오디오 곡으로 화면을 끄고 들을 수 있어요.';
+    if(wasActive)backgroundNotice=eligible?'잠금 재생 가능한 다음 오디오가 없어 YouTube 영상을 멈췄어요. 화면을 켜고 공개 오디오 또는 공식 앱을 선택해 주세요.':'YouTube 영상 재생이 멈췄어요. 화면을 잠그기 전에 ‘YouTube Music에서 이어 듣기’를 눌러 주세요.';
     notify();
   }
   // Native audio and Cast remain untouched. Never force playback on resume.
@@ -185,6 +221,80 @@ export function onBackground(){
 export function onForeground(){
   syncMedia(true);hooks.paint();
   if(backgroundNotice){note(backgroundNotice);backgroundNotice='';}
+}
+
+// The app is still in the foreground and the user has explicitly chosen the
+// official external service. Never open an app from onBackground/onForeground.
+export function prepareYouTubeMusicHandoff(expected=current()){
+  const t=current();
+  if(!isYouTubeMusicTrack(t)||!isYouTubeMusicTrack(expected)||uid(t)!==uid(expected)||
+     R.room||cast.status().connected||cast.status().ending||castLeaving||isPageHidden())return null;
+  const loaded=engine.loaded();
+  if(loaded&&uid(loaded)!==uid(t))return null;
+  let p=savedPos();
+  try{if(loaded){const v=engine.position();if(Number.isFinite(v))p=v;}}catch{}
+  p=youtubeMusicPosition(p,Number(t.duration));
+  const url=youtubeMusicUrl(t,p);if(!url)return null;
+  revision++;clearTimeout(nudge);backgroundNotice='';backgroundApproval=null;
+  spot={id:uid(t),pos:p};store.set('sessionPos',spot);saveSession();
+  S.want=S.playing=S.waiting=false;
+  // Stop the official iframe rather than leave it competing with the external app.
+  // The selected track and saved position remain; resume is always manual.
+  if(loaded)engine.stop();
+  notify();return {track:t,position:p,url};
+}
+
+// The preference is local and opt-in; no background video or app launch.
+export const lockApplies=()=>S.lockMode&&!R.room&&!cast.status().connected&&!cast.status().ending&&!castLeaving;
+export const canLockPlay=t=>isDirectAudio(t)&&allowedFor(t,S.use)&&(t.source!=='local'||hasFile(t.id));
+export const autoBackgroundApplies=()=>S.autoBackground&&!R.room&&!cast.status().connected&&!cast.status().ending&&!castLeaving&&!castRejected&&!pendingCast;
+// Only direct playable audio from the existing catalog/local files. Do not
+// send arbitrary imported URL values into the auto transition.
+export function canAutoBackgroundPlay(t){
+  if(!canLockPlay(t))return false;
+  if(t.source==='local')return hasFile(t.id);
+  const clean=cleanTrack(t);
+  if(!clean?.stream||typeof t.stream!=='string')return false;
+  try{return new URL(t.stream).href===new URL(clean.stream).href&&!new URL(t.stream).username&&!new URL(t.stream).password;}catch{return false;}
+}
+export function setAutoBackground(enabled){
+  if(R.room||cast.status().connected||cast.status().ending||castLeaving||isPageHidden())return false;
+  S.autoBackground=Boolean(enabled);if(!S.autoBackground)backgroundApproval=null;
+  // Foreground video must be available for a later automatic transition.
+  // The v6.0 proactive audio-only mode is a different, mutually exclusive choice.
+  if(S.autoBackground&&S.lockMode){S.lockMode=false;keep('lockMode');revision++;}
+  keep('autoBackground');notify();return true;
+}
+export const approvedBackgroundCandidate=()=>backgroundApproval&&backgroundApproval.original===current()?backgroundApproval.candidate:null;
+export function approveBackgroundCandidate(original,candidate){
+  if(current()!==original||!isYouTubeMusicTrack(original)||S.lockMode||isPageHidden()||
+      R.room||cast.status().connected||cast.status().ending||castLeaving||pendingCast)return false;
+  const [valid]=matchAlternatives(original,[candidate],S.use);
+  if(!valid||!S.sources.includes(valid.source)||!canAutoBackgroundPlay(valid))return false;
+  backgroundApproval={original,candidate:valid};return setAutoBackground(true);
+}
+export function clearBackgroundCandidate(){backgroundApproval=null;notify();}
+export function setLockMode(enabled){
+  if(R.room||cast.status().connected||cast.status().ending||castLeaving||isPageHidden())return false;
+  if(S.lockMode===Boolean(enabled))return true;
+  S.lockMode=Boolean(enabled);revision++;keep('lockMode');
+  if(S.lockMode&&S.autoBackground){S.autoBackground=false;backgroundApproval=null;keep('autoBackground');}
+  if(S.lockMode&&current()?.source==='youtube')prepareYouTubeMusicHandoff(current());
+  notify();return true;
+}
+export function playLockCandidate(original,candidate){
+  if(!lockApplies()||isPageHidden()||current()!==original)return false;
+  const [valid]=matchAlternatives(original,[candidate],S.use);
+  if(!valid||!canLockPlay(valid))return false;
+  // A separate licensed recording may differ in timing. Explicitly replace
+  // only the selected queue slot, not the user's saved playlists.
+  S.queue[S.index]=valid;S.errors=0;start(0,true,false,1,true);hooks.render();return true;
+}
+export function playLockQueue(original){
+  if(!lockApplies()||isPageHidden()||current()!==original)return false;
+  const i=nextBackgroundIndex(S.queue,S.index,{direction:1,canPlay:canLockPlay});
+  if(i<0)return false;
+  S.index=i;S.errors=0;start();hooks.render();return true;
 }
 
 export function castControl(t=current()){
@@ -221,7 +331,10 @@ export function requestCastIntent({tracks=null,index=0,ctx='',expected=null,play
 export function castAction() {
   // A refresh can complete a pending handoff; never reconnect on that same tap.
   if(castLeaving||cast.status().ending){note('휴대폰으로 가져오는 중이에요.');return false;}
+  const previous=cast.status().connected;
   cast.refresh();
+  // A missed SDK event recovered by refresh must not invert the tap's meaning.
+  if(previous!==cast.status().connected){note(cast.status().connected?'이미 스피커에 연결되어 있어요.':'스피커 연결이 이미 해제됐어요.');return false;}
   const control=castControl();
   if(control.action==='disconnect'){
     castLeaving=true;
@@ -248,6 +361,7 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
   revision++;
   const t = current();
   if (!t) return;
+  if(backgroundApproval&&backgroundApproval.original!==t)backgroundApproval=null;
   clearTimeout(nudge);
   S.playing = S.waiting = false; S.want = play;
   if (!R.room) saveSession();
@@ -256,6 +370,13 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
     engine.stop();S.want=S.playing=S.waiting=false;
     backgroundNotice='화면이 꺼져 YouTube 영상은 재생하지 않았어요. 화면을 켠 후 재생해 주세요.';
     notify();return;
+  }
+  if(lockApplies()&&t.source==='youtube'){
+    engine.stop();S.want=S.playing=S.waiting=false;
+    spot={id:uid(t),pos:youtubeMusicPosition(pos,Number(t.duration))};store.set('sessionPos',spot);
+    notify();
+    if(play&&!isPageHidden())hooks.lockChoice?.(t);
+    return;
   }
   if (!R.room && cast.status().connected && (!castDescriptor(t) || !allowedFor(t,S.use))) {
     engine.stop();
@@ -321,6 +442,11 @@ function roomAdd(tracks, next = false) {
   const ok = shareable(tracks).slice(0, 50).map(slim);
   if (ok.length && R.room.send({ t: 'add', tracks: ok, next }) && ok.length === tracks.length) note(ok.length === 1 ? `방에 담았어요: ${ok[0].title}` : `${ok.length}곡을 방에 담았어요.`);
 }
+export function selectCastHandoff(t,position){
+  if(R.room||cast.status().connected||waitForCastReturn()||!canSendTrack(t))return false;
+  Object.assign(S,{queue:[t],index:0,ctx:'Chrome에서 이어 듣기',errors:0});
+  start(position,false,false,1,true);return true;
+}
 export function playList(tracks, i = 0, ctx = '') {
   if (!tracks[i]||waitForCastReturn()) return;
   if (R.room) return roomAdd([tracks[i]]);
@@ -334,7 +460,9 @@ export function replaceCurrent(t, original) {
 export function playAll(tracks, ctx) {
   if (!tracks.length) return;
   if (R.room) return roomAdd(tracks);
-  playList(tracks, S.shuffle ? Math.floor(Math.random() * tracks.length) : 0, ctx);
+  const eligible=lockApplies()?tracks.map((t,i)=>canLockPlay(t)?i:-1).filter(i=>i>=0):[];
+  const i=eligible.length?eligible[S.shuffle?Math.floor(Math.random()*eligible.length):0]:S.shuffle?Math.floor(Math.random()*tracks.length):0;
+  playList(tracks,i,ctx);
 }
 export function enqueue(t, next = false) {
   if (R.room) return roomAdd([t], next);
@@ -349,6 +477,10 @@ export function resume() {
   revision++;
   if (!current()) return note('먼저 듣고 싶은 노래를 골라 주세요.');
   if(isPageHidden() && current().source==='youtube')return;
+  if(lockApplies()&&current().source==='youtube'){
+    if(engine.loaded())prepareYouTubeMusicHandoff(current());
+    return hooks.lockChoice?.(current());
+  }
   if (!engine.loaded()) {if(R.room){R.room.send({t:'set',key:R.key,playing:true});return start(base?expected():0,true);} return start(savedPos());}
   S.want = true;if(engine.isAudio()&&!S.playing)S.waiting=true;notify();
   if (R.room) R.room.send({ t: 'set', key: R.key, playing: true });
@@ -376,12 +508,12 @@ export function step(d, auto = false) {
   if (d < 0 && engine.position() > 5) return seek(0);
   if (R.room) return R.room.send({ t: 'step', d, key: R.key });
   let i;
-  if(isPageHidden()&&!cast.status().connected){
+  if((isPageHidden()&&!cast.status().connected)||lockApplies()){
     i=nextBackgroundIndex(S.queue,S.index,{direction:d,auto,repeat:S.repeat,shuffle:S.shuffle,
-      canPlay:t=>allowedFor(t,S.use)&&(t.source!=='local'||hasFile(t.id))});
+      canPlay:isPageHidden()&&S.autoBackground?canAutoBackgroundPlay:canLockPlay});
     if(i<0){S.want=S.playing=S.waiting=false;engine.pause();checkpoint(true);
-      backgroundNotice='화면이 꺼진 상태에서 이어 들을 수 있는 오디오 곡이 없어요.';notify();return;}
-    if(S.queue[(S.index+d+n)%n]?.source==='youtube')backgroundNotice='화면이 꺼진 동안은 YouTube 영상 대신 재생목록의 공개 오디오 곡을 이어서 들었어요.';
+      backgroundNotice='잠금 재생 가능한 오디오 곡이 없어요.';notify();if(!isPageHidden()){note(backgroundNotice);backgroundNotice='';}return;}
+    if(S.queue[(S.index+d+n)%n]?.source==='youtube'){backgroundNotice='YouTube 영상은 건너뛰고 재생목록의 오디오 곡을 이어서 들었어요.';if(!isPageHidden()){note(backgroundNotice);backgroundNotice='';}}
   } else {
     i=(S.index+d+n)%n;
     if(S.shuffle&&n>1)do{i=Math.floor(Math.random()*n);}while(i===S.index);

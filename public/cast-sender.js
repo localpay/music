@@ -16,6 +16,19 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
     if(ending && reconcileEnding())return;
     let state;
     try{state=context.getCastState();}catch{return display('unsupported','Cast 상태를 확인하지 못했어요. 새로고침해 주세요.');}
+    // Some mobile/standalone runtimes resume from the background after missing
+    // the session event. Reconcile only official CAF state, never UA sniffing.
+    if(!ending){
+      try{
+        const actual=context.getCurrentSession(),st=fw.SessionState||{},ss=context.getSessionState?.();
+        const closed=(st.NO_SESSION&&ss===st.NO_SESSION)||(st.SESSION_ENDED&&ss===st.SESSION_ENDED);
+        const live=state===fw.CastState.CONNECTED||(st.SESSION_STARTED&&ss===st.SESSION_STARTED)||(st.SESSION_RESUMED&&ss===st.SESSION_RESUMED);
+        if(session&&!actual&&(closed||state===fw.CastState.NOT_CONNECTED||state===fw.CastState.NO_DEVICES_AVAILABLE)){
+          disconnected();return;
+        }
+        if(!session&&actual&&live&&!closed){connect(actual,!requestInFlight);return;}
+      }catch{/* wait for CAF event; do not invent connection status */}
+    }
     if (ending) display('connected','휴대폰으로 가져오는 중…');
     else if (session) display('connected', name+' 연결됨');
     else if(requestInFlight || state===fw.CastState.CONNECTING || state===fw.CastState.CONNECTED) display('connecting','스피커 연결 중…');

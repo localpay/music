@@ -319,3 +319,35 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 .cast-btn[data-cast-state=connected]{color:#b6f8bb;background:#a8edb220;box-shadow:inset 0 0 0 1px #a8edb255;border-radius:12px}
 .cast-btn[aria-busy=true]{color:#ffd75e;opacity:.85}
 #cast-disconnect:disabled{opacity:.55}
+
+/* v5.9: clear, dedicated official-app handoff, without covering the video. */
+.ytm-mini{height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 8px 4px;padding:0 12px;background:#292e2a;border:1px solid #4c5547;border-radius:10px;line-height:1.15;font-size:13px}
+.ytm-mini span:first-child{font-weight:700;color:var(--ink)}
+.ytm-mini span:last-child{color:var(--ink);white-space:nowrap;font-size:12px}
+@media(min-width:760px){.ytm-mini{max-width:760px;margin:0 auto 4px}}
+body.ytmusic main{padding-bottom:calc(var(--nav) + 148px + var(--safe))}
+body.ytmusic.float main{padding-bottom:calc(var(--nav) + 368px + var(--safe))}
+body.ytmusic:not(.now) #window{bottom:calc(var(--nav) + 122px + var(--safe))}
+body.ytmusic.choosing main{padding-bottom:124px}
+body.ytmusic.choosing.has .setup .bar{bottom:calc(116px + var(--safe))}
+#yt-music-panel{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--s1);display:grid;gap:8px}
+#yt-music-panel .ytm-main{display:flex;align-items:center;justify-content:center;min-height:48px;line-height:1.35;text-align:center;padding:10px 12px}
+#yt-music-panel p{font-size:12px;color:var(--soft);line-height:1.4}
+.ytm-links{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--ink)}
+.ytm-links a{padding:6px 0;text-decoration:underline;text-underline-offset:3px}
+
+/* 잠금 모드: 기존 미니 플레이어 상단 한 줄 사용 */
+#lock-dock{padding:0 4px;gap:4px}
+#lock-dock button,#lock-dock a{display:flex;align-items:center;justify-content:center;min-height:42px;padding:6px 8px;line-height:1.25;text-align:center;color:var(--ink);font-weight:600;white-space:normal}
+#lock-dock button{flex:1;background:transparent;border:0}
+#lock-dock a{font-size:12px;border-left:1px solid var(--line)}
+#lock-dock button[aria-pressed=true],#now-lock-mode[aria-pressed=true]{color:#b8d8c8}
+#now-lock-mode{width:100%;margin-top:8px;min-height:44px;justify-content:center}
+.lock-choices{display:grid;gap:10px}
+.lock-choices .btn{width:100%;min-height:48px;justify-content:center;white-space:normal;text-align:center}
+
+/* 백그라운드 자동 전환: 기존 미니 도크의 높이를 그대로 유지 */
+#lock-dock #mini-auto-switch{flex:0 1 auto;border-left:1px solid var(--line);font-size:12px;color:var(--ink)}
+#lock-dock #mini-auto-switch[aria-pressed=true],#now-auto-switch[aria-pressed=true]{color:#b8d8c8}
+#now-auto-switch{width:100%;min-height:44px;margin-top:6px;justify-content:center}
+@media(max-width:359px){#lock-dock button,#lock-dock a{font-size:11px;padding:4px 5px}}

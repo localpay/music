@@ -13,7 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="/style.css?v=56">
+<link rel="stylesheet" href="/style.css?v=61">
 </head>
 <body>
 <p id="note" role="status" aria-live="polite"></p>
@@ -34,6 +34,13 @@
         <button id="k-next" class="ib" aria-label="다음 곡"></button><button id="k-right" class="ib" aria-label="반복"></button>
       </div>
       <p id="background-status" role="status"></p>
+      <button id="now-lock-mode" type="button" class="btn alt lock-mode" hidden>잠금 재생 모드</button>
+      <button id="now-auto-switch" type="button" class="btn alt auto-switch" hidden>백그라운드 자동 전환</button>
+      <section id="yt-music-panel" hidden aria-label="YouTube Music에서 이어 듣기">
+        <a id="now-yt-music" class="btn ytm-main" target="_blank" rel="noopener">YouTube Music에서 이어 듣기</a>
+        <p>음악을 화면 잠금 상태에서 들으려면 일반적으로 Premium이 필요해요.</p>
+        <div class="ytm-links"><a id="yt-music-web" target="_blank" rel="noopener">웹에서 열기</a><a id="yt-music-find" target="_blank" rel="noopener" hidden>곡명으로 찾기</a></div>
+      </section>
       <div id="cast-line"><span id="cast-status" role="status"></span><button id="cast-manage" class="cast-text" type="button">스피커 관리</button><button id="cast-disconnect" class="cast-text" type="button" hidden>휴대폰에서 듣기</button></div>
       <div class="tools"><button id="t-cast" class="ib cast-btn" aria-label="Cast 연결 상태 및 해결 방법" data-cast-state="help"></button><button id="t-room" class="ib" aria-label="같이 듣기"></button><div id="vol"><button id="t-mute" class="ib" aria-label="음소거"></button><input id="volume" type="range" min="0" max="100" aria-label="음량"></div><button id="t-sleep" class="ib" aria-label="취침 타이머"></button><button id="t-share" class="ib" aria-label="공유"></button><button id="t-queue" class="ib" aria-label="재생목록"></button></div>
       <div id="about" hidden><b>에피소드 소개</b><p></p></div>
@@ -45,6 +52,11 @@
 <div id="window" class="off"><div id="yt"></div></div>
 
 <div id="dock">
+  <div id="lock-dock" class="ytm-mini" hidden>
+    <button id="mini-lock-mode" class="lock-mode" type="button">화면 끄고 듣기</button>
+    <button id="mini-auto-switch" class="auto-switch" type="button" hidden>자동 전환</button>
+    <a id="mini-yt-music" target="_blank" rel="noopener" hidden>YouTube Music ↗</a>
+  </div>
   <div id="mini" hidden>
     <button id="mini-open"><img id="mini-art" alt=""><span><b id="mini-title"></b><small id="mini-artist"></small></span></button>
     <button id="mini-cast" class="ib cast-btn" aria-label="Cast 연결 상태 및 해결 방법" data-cast-state="help"></button><button id="mini-cast-disconnect" class="ib" aria-label="Cast 연결 해제" hidden></button><button id="mini-room" class="ib" aria-label="같이 듣기"></button><button id="mini-like" class="ib like" aria-label="좋아요"></button><button id="mini-play" class="ib" aria-label="재생"></button>

@@ -26,7 +26,7 @@ async function open(browser,track,unsupported){
     const u=new URL(r.request().url());
     if(u.hostname==='www.gstatic.com'&&u.pathname.includes('cast_sender.js'))return r.fulfill({contentType:'text/javascript',body:unsupported?'window.__onGCastApiAvailable(false);':sdk});
     if(u.origin!==ORIGIN)return r.abort();
-    if(u.pathname.startsWith('/api/'))return r.fulfill({contentType:'application/json',body:JSON.stringify(u.pathname==='/api/sources'?['audius']:u.pathname==='/api/search'&&u.searchParams.get('source')==='audius'?{tracks:[a]}:[])});
+    if(u.pathname.startsWith('/api/'))return r.fulfill({contentType:'application/json',body:JSON.stringify(u.pathname==='/api/sources'?['audius']:(u.pathname==='/api/search'||u.pathname==='/api/refresh')&&u.searchParams.get('source')==='audius'?{tracks:[a]}:[])});
     const f=path.join(root,u.pathname==='/'?'index.html':u.pathname);
     if(!fs.existsSync(f)||!fs.statSync(f).isFile())return r.fulfill({status:404,body:''});
     return r.fulfill({contentType:type(f),body:fs.readFileSync(f)});
@@ -94,6 +94,31 @@ async function open(browser,track,unsupported){
     assert.deepEqual(errors,[]);
     await c.close();
     console.log('PASS Chrome UA + direct audio: missing device retry, live readiness, CAF load mock, disconnect');
-    console.log('2/2 browser scenarios passed (no real speaker or external audio).');
+    // v5.8: simulate a Samsung/PWA -> Chrome user-initiated handoff. Cancel the
+    // OS intent in the test only; use its HTTPS fragment in a second context.
+    ({c,p,errors}=await open(browser,a,true));
+    await p.locator('#mini-cast').click();
+    const openChrome=p.getByRole('link',{name:'Chrome에서 현재 곡 이어 듣기'});
+    await openChrome.waitFor();
+    await openChrome.evaluate(el=>el.addEventListener('click',e=>e.preventDefault(),{once:true}));
+    await openChrome.click();
+    const intentUrl=await openChrome.getAttribute('href');
+    const hash=intentUrl.slice(intentUrl.indexOf('#/cast-handoff/'),intentUrl.lastIndexOf('#Intent;'));
+    assert.ok(hash.startsWith('#/cast-handoff/'));
+    assert.match(intentUrl,/package=com.android.chrome/);
+    assert.deepEqual(errors,[]);await c.close();
+    ({c,p,errors}=await open(browser,a,false));
+    await p.goto(ORIGIN+'/'+hash);
+    await p.getByRole('heading',{name:'현재 곡 이어 듣기'}).waitFor();
+    await p.getByRole('button',{name:'Nest Mini에 연결'}).waitFor();
+    assert.equal(await p.evaluate(()=>window.fixtureCast.chooserCount()),0);
+    assert.ok(!(await p.evaluate(()=>location.hash)).includes('cast-handoff'));
+    await p.evaluate(()=>window.fixtureCast.found());
+    await p.getByRole('button',{name:'Nest Mini에 연결'}).click();
+    await p.waitForFunction(()=>window.fixtureCast.loads().length===1);
+    assert.equal(await p.evaluate(()=>window.fixtureCast.loads()[0].media.contentId),a.stream);
+    assert.deepEqual(errors,[]);await c.close();
+    console.log('PASS Samsung UA to Chrome: exact public reference, no auto-cast, explicit chooser');
+    console.log('3/3 browser scenarios passed (no real speaker or external audio).');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

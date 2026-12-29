@@ -96,7 +96,7 @@ function fake({on={},noDevices=false,secure=true,ios=false,restored=null,endMode
   const doc={createElement:()=>({}),head:{append(s){scripts.push(s);}}};
   const sender=createCastSender({win,doc,on,endTimeoutMs,endPollMs});
   function init(target=sender){target.init();win.cast={framework:fw};win.chrome={cast:base};win.__onGCastApiAvailable?.(true);}
-  return {sender,init,session,ctx,calls,scripts,win,doc,event,finishEnd,setEndMode(v){endMode=v;},lateEnd(){cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED});},setNoDevices(v){noDevices=v;cListeners[ce.CAST_STATE_CHANGED]?.();},get media(){return media;},get remote(){return remote;},lose(){finishEnd();}};
+  return {sender,init,session,ctx,calls,scripts,win,doc,event,finishEnd,setEndMode(v){endMode=v;},lateEnd(){cListeners[ce.SESSION_STATE_CHANGED]({sessionState:ss.SESSION_ENDED});},silentConnect(){connected=true;sessionState=ss.SESSION_RESUMED;remote.isConnected=true;},setNoDevices(v){noDevices=v;cListeners[ce.CAST_STATE_CHANGED]?.();},get media(){return media;},get remote(){return remote;},lose(){finishEnd();}};
 }
 test('Cast: SDK 공식 주소, 기본 수신기, 기기 미발견 및 iOS/HTTP',async()=>{
   let f=fake({noDevices:true});f.init();assert.equal(f.scripts[0].src,CAST_SDK);
@@ -250,6 +250,13 @@ test('Cast: 실제 player.js 통합 - 재생중 넘기기, 한 번만 질문, �
   assert.equal(P.castAction(),false);assert.equal(P.castControl().action,'disconnect');
   assert.equal(P.engine.isCast(),true);assert.equal(P.S.playing,true);assert.equal(playing,false);
   f.setEndMode('event');P.castAction();assert.equal(playing,true);
+  // v5.8: a handoff is first selected silently at the incoming position; direct
+  // user request connects at that exact position, then the same icon returns.
+  assert.equal(P.selectCastHandoff(b,47.5),true);listeners.loadedmetadata?.();
+  assert.equal(playing,false);assert.equal(audio.currentTime,47.5);
+  assert.equal(await P.requestCastIntent({play:true}),true);await P.cast.flush();
+  assert.equal(f.media.pos,47.5);assert.equal(P.engine.isCast(),true);
+  P.castAction();listeners.loadedmetadata?.();assert.equal(playing,true);assert.equal(audio.currentTime,47.5);
 });
 
 test('Cast v5.7: no event but confirmed SDK end returns once, ignores late notification',async()=>{
@@ -303,7 +310,7 @@ test('Cast v5.7: both UI buttons use same toggle and expose active/transition st
   assert.match(app,/for\(const id of \['mini-cast','t-cast'\]\)/);
   assert.match(app,/b.onclick=P.castAction/);
   assert.match(app,/aria-busy/);assert.match(app,/Cast 버튼을 다시 누르면 휴대폰에서 이어 듣기/);
-  assert.match(css,/\.cast-btn\[data-cast-state=connected\]/);assert.match(sw,/shell-v13/);
+  assert.match(css,/\.cast-btn\[data-cast-state=connected\]/);assert.match(sw,/shell-v17/);
 });
 
 test('Cast v5.7: pause or seek while waiting for handoff changes local intent without restarting receiver',async()=>{
@@ -312,4 +319,15 @@ test('Cast v5.7: pause or seek while waiting for handoff changes local intent wi
   f.sender.disconnect();f.sender.pause();f.sender.seek(21);
   assert.equal(f.calls.filter(x=>x[0]==='toggle'||x[0]==='seek').length,0);
   f.finishEnd();assert.deepEqual(plans,[{track:a,position:21,autoplay:false}]);
+});
+
+test('Cast v5.8: stale session on mobile focus is reconciled from official SDK, no fake auto-play',async()=>{
+  const plans=[],connections=[];const f=fake({on:{connected:e=>connections.push(e),disconnected:(...x)=>plans.push(disconnectPlan(...x))}});
+  f.init();await f.sender.request();await f.sender.load(a,31,true);
+  f.finishEnd(false);assert.equal(f.sender.status().connected,true);
+  f.sender.refresh();assert.equal(f.sender.status().connected,false);
+  assert.equal(plans[0].position,31);assert.equal(plans[0].autoplay,false);
+  f.silentConnect();f.sender.refresh();
+  assert.equal(f.sender.status().connected,true);assert.deepEqual(connections.at(-1),{resumed:true});
+  f.sender.disconnect();
 });

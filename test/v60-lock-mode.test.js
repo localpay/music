@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {audiusStream} from '../public/track.js';
+const yt={source:'youtube',id:'Aa1Bb2Cc3Dd',title:'Fixture',artist:'Artist',duration:180};
+const alt={source:'audius',id:'Ab12',title:'Fixture',artist:'Artist',duration:181,stream:audiusStream('Ab12'),link:'https://audius.co/artist/fixture',license:'CC BY 4.0'};
+const a={source:'audius',id:'Ab13',title:'Next',artist:'Artist',duration:180,stream:audiusStream('Ab13'),license:'CC BY 4.0'};
+const b={...a,id:'Ab14',stream:audiusStream('Ab14'),title:'Other'};
+function target(base={}){const m=new Map();return Object.assign(base,{addEventListener(k,f){if(!m.has(k))m.set(k,[]);m.get(k).push(f);},fire(k){for(const f of m.get(k)||[])f({type:k});}});}
+test('v6.0: persistent lock mode, actual player, user-selected licensed alternative and next-track handling',async t=>{
+  const keys=['window','document','location','YT','navigator','localStorage','setTimeout','setInterval'];
+  const old=Object.fromEntries(keys.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+  t.after(()=>{for(const k of keys){if(old[k])Object.defineProperty(globalThis,k,old[k]);else delete globalThis[k];}});
+  const set=(k,v)=>Object.defineProperty(globalThis,k,{configurable:true,writable:true,value:v});
+  const ls=new Map(),loads=[],videos=[],notes={},dialogs=[];
+  const audio=target({src:'',currentTime:0,duration:180,readyState:4,paused:true,ended:false,
+    play(){this.paused=false;loads.push(this.src);this.fire('playing');return Promise.resolve();},
+    pause(){this.paused=true;this.fire('pause');},removeAttribute(){this.src='';},load(){},getAttribute(){return this.src;}});
+  const doc=target({hidden:false,visibilityState:'visible',getElementById:id=>id==='audio'?audio:notes,createElement:()=>({}),head:{append(){}}});
+  const win=target({isSecureContext:true,open(){throw Error('No external navigation from player');}});
+  set('document',doc);set('window',win);set('location',{origin:'https://fixture.test',assign(){throw Error('No navigation');}});
+  set('navigator',{onLine:true});set('localStorage',{getItem:k=>ls.get(k),setItem:(k,v)=>ls.set(k,v)});
+  set('setTimeout',(...args)=>old.setTimeout.value(...args).unref());set('setInterval',(...args)=>old.setInterval.value(...args).unref());
+  let pos=0,events;
+  set('YT',{Player:function(_,p){events=p.events;this.setVolume=()=>{};this.loadVideoById=x=>{videos.push(x);pos=x.startSeconds;events.onStateChange({data:1});};this.cueVideoById=()=>{};this.getCurrentTime=()=>pos;this.getDuration=()=>180;this.pauseVideo=()=>events.onStateChange({data:2});this.stopVideo=()=>events.onStateChange({data:2});}});
+  const P=await import('../public/player.js');
+  P.hooks.lockChoice=x=>dialogs.push(x);
+  assert.equal(P.S.lockMode,false);
+  P.playList([yt,a,b]);win.onYouTubeIframeAPIReady();events.onReady();pos=42.9;
+  assert.equal(P.S.playing,true);
+  assert.equal(P.setLockMode(true),true);assert.equal(JSON.parse(ls.get('lockMode')),true);
+  assert.equal(P.engine.loaded(),null);assert.equal(P.savedPos(),42);assert.equal(P.S.playing,false);
+  P.resume();assert.equal(dialogs.at(-1),yt);assert.equal(videos.length,1);
+  assert.equal(P.playLockCandidate({...yt},alt),false);
+  assert.equal(P.playLockCandidate(yt,{...alt,duration:250}),false);
+  assert.equal(P.playLockCandidate(yt,{...alt,license:'',licenseUrl:''}),false);
+  assert.equal(P.playLockCandidate(yt,{...alt,title:'Cover version'}),false);
+  P.S.use='commercial';assert.equal(P.playLockCandidate(yt,{...alt,license:'CC BY-NC 4.0'}),false);P.S.use='personal';
+  assert.equal(P.playLockCandidate(yt,alt),true);
+  assert.equal(P.current().id,alt.id);assert.equal(P.engine.isAudio(),true);assert.equal(P.S.playing,true);
+  assert.equal(P.S.queue.length,3);assert.equal(P.S.queue[1],a);assert.equal(audio.currentTime,0);
+  P.playList([a,yt,b]);P.step(1,true);
+  assert.equal(P.current(),b);assert.equal(videos.length,1);assert.equal(P.S.queue[1],yt);
+  P.playAll([yt,a,b],'list');assert.equal(P.current(),a);
+  P.playList([yt,a,b]);assert.equal(P.engine.loaded(),null);assert.equal(dialogs.at(-1),yt);
+  assert.equal(P.playLockQueue(yt),true);assert.equal(P.current(),a);
+  doc.hidden=true;doc.visibilityState='hidden';P.onBackground();assert.equal(P.S.playing,true);
+  P.step(1,true);assert.equal(P.current(),b);assert.equal(P.engine.isAudio(),true);
+  assert.equal(P.setLockMode(false),false);
+  const previous=dialogs.length;P.playList([yt,a]);assert.equal(P.engine.loaded(),null);assert.equal(dialogs.length,previous);assert.equal(videos.length,1);
+  doc.hidden=false;doc.visibilityState='visible';P.onForeground();assert.equal(videos.length,1);
+  P.R.room={};assert.equal(P.setLockMode(false),false);assert.equal(P.lockApplies(),false);P.R.room=null;
+  assert.equal(P.setLockMode(false),true);assert.equal(JSON.parse(ls.get('lockMode')),false);
+  P.resume();assert.equal(videos.length,2);assert.equal(P.S.playing,true);
+});
+test('v6.0: opt-in controls and official explicit links, no hidden launch, shell version',()=>{
+  const html=readFileSync('public/index.html','utf8'),app=readFileSync('public/app.js','utf8'),p=readFileSync('public/player.js','utf8'),views=readFileSync('public/views.js','utf8'),sw=readFileSync('public/sw.js','utf8');
+  for(const id of ['lock-dock','mini-lock-mode','now-lock-mode','mini-yt-music'])assert.match(html,new RegExp('id="'+id+'"'));
+  assert.match(views,/잠금 재생 우선/);assert.match(app,/이 오디오로 바꿔 처음부터 재생/);
+  assert.match(app,/findAlternatives\(t\)\.then/);assert.match(app,/if\(!e\.isTrusted\)/);assert.match(app,/choices\.isConnected/);
+  assert.match(p,/if\(play&&!isPageHidden\(\)\)hooks\.lockChoice/);
+  assert.match(p,/S\.lockMode&&!R\.room&&!cast\.status\(\)\.connected/);
+  assert.match(sw,/shell-v17/);assert.match(html,/style\.css\?v=61/);
+});

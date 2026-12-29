@@ -70,7 +70,7 @@ test('NOIR: opaque maskable image keeps all emblem pixels inside 80% circle',()=
   assert.ok(max<=Math.min(w,h)*.4,`mark radius ${max}`);
 });
 test('NOIR: offline shell version includes every new icon',()=>{
-  assert.match(sw,/sorichang-shell-v13/);
+  assert.match(sw,/sorichang-shell-v17/);
   for(const i of ['/icon.svg','/icon-32.png','/icon-180.png','/icon-192.png','/icon-512.png','/icon-maskable-512.png','/manifest.webmanifest'])assert.ok(sw.includes("'"+i+"'"),i);
   assert.match(sw,/SHELL\.includes\(url\.pathname\)/);
 });

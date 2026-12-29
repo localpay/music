@@ -111,7 +111,8 @@ async function handle(url, env) {
       return runSource(source, env, use, (a, ctx) => a.latest(ctx));
     }
     case '/api/refresh': { // 만료되었을 수 있는 주소와 저장된 곡 정보를 새로 받음
-      const ids = (p.get('id') || '').split(',').filter((x) => /^\d{1,12}$/.test(x)).slice(0, 50);
+      const idPattern=source==='audius'?/^\w{1,20}$/:/^\d{1,12}$/;
+      const ids = (p.get('id') || '').split(',').filter((x) => idPattern.test(x)).slice(0, source==='audius'?1:50);
       if (!music || !ADAPTERS[source].byIds || !ids.length) throw new ApiError(400, '지원하지 않는 요청이에요.');
       return { ...await runSource(source, env, use, (a, ctx) => a.byIds(ctx, ids)), ttl: 0 };
     }

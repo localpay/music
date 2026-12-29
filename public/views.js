@@ -179,16 +179,19 @@ let installer = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; });
 export const helpSheet = () => sheet('도움말 · 화면 잠금 재생 / Google Cast',
   h('h3',{textContent:'화면을 끄고 계속 듣기'}),
+  h('p',{textContent:'백그라운드 자동 전환을 켜면 정상 재생 중이던 YouTube 영상은 화면이 숨겨질 때 멈추고, 미리 예약한 허가된 대체 오디오 또는 큐의 다음 오디오로 재생을 요청해요. 일시정지 상태에서는 전환하지 않아요. 화면 잠금 외에 앱 또는 탭 전환도 포함돼요. 브라우저가 재생을 차단하면 화면을 켜고 다시 재생해야 해요.'}),
+  h('p',{textContent:'동일곡 후보 보기에서 원본 및 라이선스를 확인한 뒤 “잠금 시 이 오디오로 전환 예약”을 누르면 현재 영상에 한해 해당 오디오를 처음부터 재생해요. 영상과 원래 큐는 보존되고, 예약은 현재 앱 방문 동안만 유지돼요. 예약이 없거나 유효하지 않으면 다음 오디오 곡으로 넘어가요. 이 모드와 잠금 재생 우선 모드는 동시에 사용하지 않아요.'}),
+  h('p',{textContent:'검색의 ‘잠금 재생 우선’ 또는 미니 플레이어의 ‘화면 끄고 듣기’를 켜면 재생목록에서 오디오 곡을 먼저 선택하고 YouTube 영상은 자동 다음 곡에서 제외해요. YouTube 곡을 직접 고르면 공식 앱 또는 허가된 동일곡 후보를 선택할 수 있어요. 모드 설정은 이 기기에 저장돼요.'}),
   h('p',{textContent:'공개 오디오(Audius, Jamendo 등), 팟캐스트, 내 파일은 재생 버튼을 눌러 소리가 나면 전원 버튼으로 화면을 잠가도 재생을 이어갈 수 있어요. 잠금화면의 미디어 알림 또는 이어폰 버튼으로 재생을 조작할 수 있어요.'}),
   h('p',{textContent:'갤럭시에서 재생이 끊기면 설정 → 애플리케이션 → 웨이브룸 → 배터리 → 제한 없음(표시될 때)을 선택하고, 배터리 → 백그라운드 사용 제한 → 절전 예외 앱에서 웨이브룸을 추가하세요. 설치 기반 브라우저(Chrome)의 설정도 확인하세요. 절전 예외는 배터리 사용량이 늘 수 있어요.'}),
-  h('p',{textContent:'화면이 꺼진 동안에는 재생목록의 YouTube 영상은 건너뛰고 허용된 오디오 곡을 이어서 재생해요. 화면을 켜면 YouTube 공식 플레이어를 다시 사용할 수 있어요. 시스템이 웹 앱을 강제 종료하면 마지막 저장 위치에서 수동으로 이어 들을 수 있어요.'}),
+  h('p',{textContent:'화면이 꺼진 동안에는 재생목록의 YouTube 영상은 건너뛰고 허용된 오디오 곡을 이어서 재생해요. 화면을 켜면 YouTube 공식 플레이어를 다시 사용할 수 있어요. YouTube 음악은 화면을 잠그기 전에 미니 플레이어의 ‘화면 끄고 듣기’ 또는 전체 화면의 ‘YouTube Music에서 이어 듣기’를 누르세요. 공식 앱에 같은 영상 ID와 재생 위치를 전달하며, 앱에서 재생을 확인한 후 화면을 잠그면 됩니다. 시스템이 웹 앱을 강제 종료하면 마지막 저장 위치에서 수동으로 이어 들을 수 있어요.'}),
   h('h3',{textContent:'음성 명령 / 즐겨 쓰는 스피커'}),
   h('p',{textContent:'웨이브룸 마이크를 눌러 “재즈 틀어줘”, “네스트 미니로 재즈 틀어줘”, “즐겨찾기 스피커로 음악 틀어줘”, “대체 음원 찾아줘”라고 말해 보세요. 연결되지 않았으면 기기 선택 버튼을 눌러야 해요. 이미 연결한 스피커는 다음 곡, 정지, 볼륨 등을 음성으로 조작할 수 있어요.'}),
   h('p',{textContent:'스피커 관리에서 현재 연결한 기기를 즐겨찾기에 저장하거나 삭제할 수 있어요. 음성 인식은 브라우저 기능이며 마이크 권한과 인터넷이 필요할 수 있고, 인식 중 브라우저 제공 서비스로 음성이 전송될 수 있어요. 항상 듣는 기능은 아니에요.'}),
   h('h3',{textContent:'Nest Mini로 듣기'}),
   h('p',{textContent:'현재 Cast 상태: '+P.cast.status().reason}),
   item('info','Nest Mini 연결 상태 및 해결 방법',()=>hooks.castHelp?.()),
-  h('p',{textContent:'Cast 아이콘의 작은 노란 점은 연결 진단이 필요하다는 뜻입니다. 아이콘을 누르면 브라우저·곡·스피커 상태를 확인할 수 있어요. 삼성 인터넷에서 안 되면 Chrome에서 열어 보세요.'}),
+  h('p',{textContent:'Cast 아이콘의 작은 노란 점은 연결 진단이 필요하다는 뜻입니다. 아이콘을 누르면 브라우저·곡·스피커 상태를 확인할 수 있어요. 삼성 인터넷이나 홈 화면 앱에서 안 되면 ‘Chrome에서 현재 곡 이어 듣기’를 누르세요. 같은 곡과 위치가 전달되고 Chrome에서 스피커를 선택할 수 있어요. 브라우저 자체가 지원하지 않는 Cast를 웹앱에서 강제로 활성화할 수는 없어요.'}),
   P.current?.() && P.castHint()!==P.cast.status().reason && h('p',{textContent:'현재 곡: '+P.castHint()}),
   h('p',{textContent:'1. 폰(권장: Android Chrome)과 Nest Mini를 같은 Wi-Fi에 연결하고 Google Home 앱에서 스피커 설정을 완료하세요.'}),
   h('p',{textContent:'2. 공개 오디오 곡을 골라 미니 플레이어 또는 전체 재생 화면의 Cast 버튼을 눌러 스피커를 선택하세요. 연결된 Cast 버튼을 다시 누르면 스피커를 정지하고 같은 위치에서 휴대폰으로 이어 들어요. 일시정지 상태는 유지해요. 화면의 재생·이동·음량 버튼으로 조작할 수 있어요.'}),
@@ -197,14 +200,14 @@ export const helpSheet = () => sheet('도움말 · 화면 잠금 재생 / Google
   h('h3',{textContent:'단축키와 잠금화면'}),
   h('dl', { className: 'keysheet' }, [['Space', '재생, 일시정지'], ['← →', '10초 이동'], ['↑ ↓', '음량'], ['M', '음소거'], ['N, P', '다음 곡, 이전 곡'], ['/', '검색']].map(([k, v]) => [h('dt', { textContent: k }), h('dd', { textContent: v })])),
   h('p', { textContent: '오디오 음원은 공식 Media Session으로 잠금화면과 이어폰 버튼에서 조작할 수 있어요. 전화 통화, 강제 종료, 배터리 정책 또는 브라우저 제한은 존중하며 자동으로 강제 재시작하지 않아요.' }),
-  h('p', { textContent: 'YouTube 곡은 영상이 보이는 동안만 재생되고, 화면을 끄면 멈출 수 있어요.' }));
+  h('p', { textContent: '웨이브룸 내 YouTube 영상은 화면이 꺼지면 일시정지해요. YouTube Music 앱의 화면 잠금 음악 재생은 일반적으로 Premium 이용 조건이 적용되고, 앱/영상에 따라 위치 전달이나 자동 재생이 제한될 수 있어요. 화면이 꺼진 뒤에는 다른 앱을 자동으로 실행하지 않아요.' }));
 const useSheet = () => sheet('음원 이용 방식', h('p', { textContent: '상업 모드에서는 상업 이용을 허용한 CC·퍼블릭 도메인 곡만 보여 드려요. NC 라이선스, 라이선스 표시가 없는 곡, 상업 이용에 별도 계약이 필요한 Jamendo와 Freesound는 빠져요. 이 설정은 법률 자문이 아니니 실제 이용 전에 곡의 라이선스를 확인해 주세요.' }),
   Object.entries(USES).map(([k, name]) => item(k === S.use ? 'check' : 'info', `${name} 모드`, () => {
     if (k === S.use) return;
     S.use = k; keep('use'); setUse(k); turn += 1; making = null; S.daily = S.weekly = null; keep('daily'); keep('weekly');
     note(`${name} 모드로 바꿨어요.`); hooks.syncSources?.().then(render);
   }, k === S.use)));
-const settings = () => sheet('설정', item('mic','음성·텍스트 명령',()=>hooks.voiceCommands?.()),item('cast','즐겨 쓰는 스피커 관리',()=>hooks.speakerSettings?.()), item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
+const settings = () => sheet('설정',item(S.autoBackground?'check':'tune','백그라운드 자동 전환: '+(S.autoBackground?'켜짐':'꺼짐'),()=>{if(P.setAutoBackground(!S.autoBackground)){note('백그라운드 자동 전환 '+(S.autoBackground?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.autoBackground),item(S.lockMode?'check':'tune','잠금 재생 우선: '+(S.lockMode?'켜짐':'꺼짐'),()=>{if(P.setLockMode(!S.lockMode)){note('잠금 재생 우선 '+(S.lockMode?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.lockMode), item('mic','음성·텍스트 명령',()=>hooks.voiceCommands?.()),item('cast','즐겨 쓰는 스피커 관리',()=>hooks.speakerSettings?.()), item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
   installer && item('plus', '홈 화면에 앱 설치', () => { installer.prompt(); installer = null; }), item('info', '도움말 · 화면 잠금 재생 / Nest Mini', () => setTimeout(helpSheet)));
 
 /* ---------- 순서 바꾸기: 끌거나 키보드 위아래 ---------- */
@@ -374,7 +377,9 @@ export const VIEWS = {
       return {recent:S.recent,tracks};
     }});
     const flip = h('input', { type: 'checkbox', role: 'switch', checked: S.adFree, onchange: () => { S.adFree = flip.checked; keep('adFree'); if (!S.adFree) note('YouTube 곡도 함께 보여 드려요. 재생할 때 광고가 나올 수 있어요.'); render(); } });
-    const out = [head('검색'), form, h('label', { className: 'switch' }, h('span', { textContent: '광고 없는 곡만 보기' }), flip),
+    const lock=h('input',{type:'checkbox',role:'switch',checked:S.lockMode,onchange:()=>{if(!P.setLockMode(lock.checked)){lock.checked=S.lockMode;note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');}else {note('잠금 재생 우선 '+(S.lockMode?'켜짐':'꺼짐'));render();}}});
+    const autoBg=h('input',{type:'checkbox',role:'switch',checked:S.autoBackground,onchange:()=>{if(!P.setAutoBackground(autoBg.checked)){autoBg.checked=S.autoBackground;note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');}else {note(S.autoBackground?'자동 전환 켜짐 · 화면이 숨겨질 때 오디오로 전환해요.':'자동 전환 꺼짐');render();}}});
+    const out = [head('검색'), form, h('label', {className:'switch'}, h('span',{textContent:'백그라운드 자동 전환'}),autoBg), h('label', { className: 'switch' }, h('span', { textContent: '잠금 재생 우선' }), lock), h('label', { className: 'switch' }, h('span', { textContent: '광고 없는 곡만 보기' }), flip),
       h('div', { className: 'seg', role: 'group', 'aria-label': '소스' }, kinds.map(([k, l]) => chip(l, () => go(`#/search/${k}${q ? `/${encodeURIComponent(q)}` : ''}`), { on: k === source })))];
     if (!q) {
       if (S.recent.length) out.push(sec('최근 검색', h('div', { className: 'seg' }, S.recent.map((r) => chip(r, () => hooks.search(r, source))), chip('기록 지우기', () => { S.recent = []; keep('recent'); render(); }, { icon: 'trash' }))));
