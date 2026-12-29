@@ -5,10 +5,10 @@ const noop = () => {};
 export function createCastSender({win=globalThis.window, doc=globalThis.document, on={}}={}) {
   const emit=(name,...args)=>(on[name]||noop)(...args);
   let fw, api, context, remote, controller, session, media, mediaListener;
-  let phase='loading', name='', reason='Cast 지원 여부를 확인 중이에요.', track=null, last={position:0,playing:false};
+  let phase='loading', name='', device=null, reason='Cast 지원 여부를 확인 중이에요.', track=null, last={position:0,playing:false};
   let loading=false, generation=0, chain=Promise.resolve(), ending=null, loadIntent=null, started=false, ended=false;
   let timer;
-  const status=()=>({phase,name,reason,connected:!!session});
+  const status=()=>({phase,name,reason,connected:!!session,device:device?{...device}:null});
   function display(p,r='') { phase=p; reason=r; emit('availability',status()); }
   function availability() {
     if (!context) return;
@@ -52,7 +52,9 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
   }
   function connect(s,resumed=false) {
     if (!s || session===s) return;
-    session=s; ending=null; name=s.getCastDevice()?.friendlyName||'Cast 스피커';
+    session=s; ending=null; const receiver=s.getCastDevice();
+    name=String(receiver?.friendlyName||'Cast 스피커');try{name=decodeURIComponent(name);}catch{}name=name.slice(0,120);
+    device={name,label:String(receiver?.label||'').slice(0,256)};
     display('connected',name+' 연결됨');
     emit('connected',{resumed});
     emit('volume',Math.round((remote.volumeLevel??0.8)*100),Boolean(remote.isMuted));
@@ -72,7 +74,7 @@ export function createCastSender({win=globalThis.window, doc=globalThis.document
   function disconnected() {
     if (!session) {availability(); return;}
     const old=ending?.snapshot||snapshot(), explicit=!!ending?.stop, suppress=!!ending?.suppress;
-    generation++; detachMedia(); session=null; track=null; loadIntent=null; loading=false; ended=false; ending=null; name='';
+    generation++; detachMedia(); session=null; track=null; loadIntent=null; loading=false; ended=false; ending=null; name=''; device=null;
     availability();
     emit('disconnected',old,explicit,suppress);
   }

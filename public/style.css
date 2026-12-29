@@ -290,3 +290,8 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 /* Native audio background status */
 #background-status{font-size:12px;color:var(--soft);margin:8px 0 0;line-height:1.45}
 #background-status:empty{display:none}
+
+/* Voice/Cast quick controls */
+#now-mic[aria-pressed=true],#mic[aria-pressed=true]{color:#fbe34f;background:#ffffff12}
+#cast-line{flex-wrap:wrap}#cast-status{flex:1;min-width:120px}#cast-manage{color:var(--ink)}
+#now header #now-mic{flex:none}

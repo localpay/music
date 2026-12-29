@@ -76,7 +76,7 @@ export function trackMenu(t, extra = []) {
   sheet(t.title, item('later', '다음 곡으로 추가', () => P.enqueue(t, true)), item('plus', '재생목록 끝에 넣기', () => P.enqueue(t)),
     item('library', '플레이리스트에 담기', () => P.addTo(t)), item('heart', P.liked(t) ? '좋아요 취소' : '좋아요', () => P.like(t)),
     t.artist && t.source === 'audius' && item('search', `${t.artist} 더 듣기`, () => go(`#/artist/audius/${encodeURIComponent(t.artist)}`)),
-    t.source === 'youtube' && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
+    t.source !== 'podcast' && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
     t.source === 'youtube' && item('yt', 'YouTube에서 열기', () => window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(t.id), '_blank', 'noopener,noreferrer')),
     isMusic(t.source) && item('info', '출처와 라이선스', () => creditSheet(t)),
     t.link && item('share', '원본 링크 공유', () => share(t.title, t.link)), extra);
@@ -182,6 +182,9 @@ export const helpSheet = () => sheet('도움말 · 화면 잠금 재생 / Google
   h('p',{textContent:'공개 오디오(Audius, Jamendo 등), 팟캐스트, 내 파일은 재생 버튼을 눌러 소리가 나면 전원 버튼으로 화면을 잠가도 재생을 이어갈 수 있어요. 잠금화면의 미디어 알림 또는 이어폰 버튼으로 재생을 조작할 수 있어요.'}),
   h('p',{textContent:'갤럭시에서 재생이 끊기면 설정 → 애플리케이션 → 웨이브룸 → 배터리 → 제한 없음(표시될 때)을 선택하고, 배터리 → 백그라운드 사용 제한 → 절전 예외 앱에서 웨이브룸을 추가하세요. 설치 기반 브라우저(Chrome)의 설정도 확인하세요. 절전 예외는 배터리 사용량이 늘 수 있어요.'}),
   h('p',{textContent:'화면이 꺼진 동안에는 재생목록의 YouTube 영상은 건너뛰고 허용된 오디오 곡을 이어서 재생해요. 화면을 켜면 YouTube 공식 플레이어를 다시 사용할 수 있어요. 시스템이 웹 앱을 강제 종료하면 마지막 저장 위치에서 수동으로 이어 들을 수 있어요.'}),
+  h('h3',{textContent:'음성 명령 / 즐겨 쓰는 스피커'}),
+  h('p',{textContent:'웨이브룸 마이크를 눌러 “재즈 틀어줘”, “네스트 미니로 재즈 틀어줘”, “즐겨찾기 스피커로 음악 틀어줘”, “대체 음원 찾아줘”라고 말해 보세요. 연결되지 않았으면 기기 선택 버튼을 눌러야 해요. 이미 연결한 스피커는 다음 곡, 정지, 볼륨 등을 음성으로 조작할 수 있어요.'}),
+  h('p',{textContent:'스피커 관리에서 현재 연결한 기기를 즐겨찾기에 저장하거나 삭제할 수 있어요. 음성 인식은 브라우저 기능이며 마이크 권한과 인터넷이 필요할 수 있고, 인식 중 브라우저 제공 서비스로 음성이 전송될 수 있어요. 항상 듣는 기능은 아니에요.'}),
   h('h3',{textContent:'Nest Mini로 듣기'}),
   h('p',{textContent:'현재 Cast 상태: '+P.cast.status().reason}),
   P.current?.() && P.castHint()!==P.cast.status().reason && h('p',{textContent:'현재 곡: '+P.castHint()}),
@@ -199,7 +202,7 @@ const useSheet = () => sheet('음원 이용 방식', h('p', { textContent: '상�
     S.use = k; keep('use'); setUse(k); turn += 1; making = null; S.daily = S.weekly = null; keep('daily'); keep('weekly');
     note(`${name} 모드로 바꿨어요.`); hooks.syncSources?.().then(render);
   }, k === S.use)));
-const settings = () => sheet('설정', item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
+const settings = () => sheet('설정', item('mic','음성·텍스트 명령',()=>hooks.voiceCommands?.()),item('cast','즐겨 쓰는 스피커 관리',()=>hooks.speakerSettings?.()), item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
   installer && item('plus', '홈 화면에 앱 설치', () => { installer.prompt(); installer = null; }), item('info', '도움말 · 화면 잠금 재생 / Nest Mini', () => setTimeout(helpSheet)));
 
 /* ---------- 순서 바꾸기: 끌거나 키보드 위아래 ---------- */

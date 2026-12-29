@@ -61,7 +61,7 @@ function fake({on={},noDevices=false,secure=true,ios=false,restored=null}={}) {
   const ce=keys('CAST_STATE_CHANGED SESSION_STATE_CHANGED'), ss=keys('SESSION_STARTED SESSION_RESUMED SESSION_ENDED SESSION_START_FAILED SESSION_RESUME_FAILED SESSION_STARTING'), cs=keys('NO_DEVICES_AVAILABLE NOT_CONNECTED CONNECTING CONNECTED'), re=keys('IS_PAUSED_CHANGED PLAYER_STATE_CHANGED IS_MEDIA_LOADED_CHANGED MEDIA_INFO_CHANGED CURRENT_TIME_CHANGED DURATION_CHANGED CAN_SEEK_CHANGED IS_CONNECTED_CHANGED VOLUME_LEVEL_CHANGED IS_MUTED_CHANGED');
   const cListeners={}, rListeners={}, calls=[], scripts=[];
   let media=restored, connected=false, remote;
-  const session={getCastDevice:()=>({friendlyName:'Fixture Nest Mini'}),getMediaSession:()=>media,async loadMedia(req){
+  const session={getCastDevice:()=>({friendlyName:'Fixture Nest Mini',label:'fixture-receiver'}),getMediaSession:()=>media,async loadMedia(req){
     calls.push(['load',req]);
     const listeners=new Set();
     media={media:req.media,playerState:req.autoplay?'PLAYING':'PAUSED',idleReason:null,pos:req.currentTime,
@@ -154,7 +154,7 @@ test('Cast: 실제 player.js 통합 - 재생중 넘기기, 한 번만 질문, �
     getAttribute(){return this.src;},removeAttribute(){this.src='';}};
   const old={window:globalThis.window,document:globalThis.document,localStorage:globalThis.localStorage,setInterval:globalThis.setInterval,setTimeout:globalThis.setTimeout};
   t.after(()=>{for(const [k,v] of Object.entries(old)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}});
-  globalThis.localStorage={getItem:k=>ls.get(k),setItem:(k,v)=>ls.set(k,v)};
+  globalThis.localStorage={getItem:k=>ls.get(k),setItem:(k,v)=>ls.set(k,v),removeItem:k=>ls.delete(k)};
   globalThis.window=f.win;f.win.confirm=()=>{questions++;return true;};
   globalThis.document={...f.doc,getElementById:id=>id==='audio'?audio:{}};
   globalThis.setInterval=(...args)=>old.setInterval(...args).unref();
@@ -175,4 +175,32 @@ test('Cast: 실제 player.js 통합 - 재생중 넘기기, 한 번만 질문, �
   await P.cast.request();await P.cast.flush();P.step(1);
   assert.equal(questions,2);assert.equal(P.engine.isCast(),false);assert.equal(playing,true);
   assert.equal(audio.src,'https://unknown.example/episode.mp3');
+  // v5.4: mismatched identity never sends the requested tracks or stops existing speaker audio.
+  P.playList([a]);
+  let loads=f.calls.filter(x=>x[0]==='load').length;
+  const wrong={name:'Fixture Nest Mini',label:'other-device'},right={name:'Fixture Nest Mini',label:'fixture-receiver'};
+  assert.equal(await P.requestCastIntent({tracks:[b],expected:wrong,play:true}),false);
+  assert.equal(f.calls.filter(x=>x[0]==='load').length,loads);
+  assert.equal(P.current(),a);assert.equal(playing,true);
+  assert.deepEqual(f.calls.at(-1),['end',false]);
+  assert.equal(await P.requestCastIntent({tracks:[b],expected:right,play:true}),true);
+  await P.cast.flush();
+  assert.equal(P.current(),b);assert.equal(f.media.media.contentId,b.stream);
+  assert.deepEqual(P.S.recentSpeaker,right);
+  assert.equal(P.saveFavoriteSpeaker(),true);assert.deepEqual(P.S.favoriteSpeaker,right);
+  assert.ok([...ls.values()].some(v=>v===JSON.stringify(right)));
+  loads=f.calls.filter(x=>x[0]==='load').length;
+  assert.equal(await P.requestCastIntent({tracks:[a],expected:wrong,play:true}),false);
+  assert.equal(f.calls.filter(x=>x[0]==='load').length,loads);
+  assert.equal(await P.requestCastIntent({tracks:[a],expected:right,play:true}),true);
+  await P.cast.flush();assert.equal(f.media.media.contentId,a.stream);
+  P.clearFavoriteSpeaker();assert.equal(P.S.favoriteSpeaker,null);
+  P.stopCast();assert.equal(P.engine.isCast(),false);
+  // Stale selection: selection is pending while the real user changes playback.
+  const request=f.ctx.requestSession;let finish;
+  f.ctx.requestSession=()=>new Promise(resolve=>{finish=()=>request.call(f.ctx).then(resolve);});
+  P.playList([a]);loads=f.calls.filter(x=>x[0]==='load').length;
+  const pending=P.requestCastIntent({tracks:[b],expected:right,play:true});
+  P.pause();await finish();assert.equal(await pending,false);
+  assert.equal(f.calls.filter(x=>x[0]==='load').length,loads);assert.equal(P.current(),a);
 });

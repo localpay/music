@@ -1,11 +1,12 @@
 // 앱의 시작점: 화면 이동, 재생 화면 그리기, 검색, 음성, 단축키, 설치
-import { $, artOf, fmt, h, ic, item, note, setIcon, share, sheet } from './ui.js';
+import { $, artOf, fmt, h, ic, item, note, setIcon, share, sheet, ask } from './ui.js';
 import { api, episodes, findShows, loadSources, refreshTracks, resolveLink, searchTracks } from './data.js';
 import { findLocal, hasFile } from './local-files.js';
-import { parseCommand, parseYouTubeLink } from './commands.js';
+import { parseYouTubeLink } from './commands.js';
+import { parseVoiceCommand, searchVoiceTracks, findLicensedAlternative, resolveCastTarget, sameReceiver, recognitionText } from './voice.js';
 import { SOURCES, badgeOf, uid, unlabeled } from './sources.js';
 import { store } from './storage.js';
-import { lookupAlternatives } from './alternatives.js';
+import { castDescriptor } from './cast-policy.js';
 import * as P from './player.js';
 import { bindPlaybackLifecycle, isPageHidden, isDirectAudio } from './background.js';
 import { R, S, current, engine, hooks, keep, seek, step } from './player.js';
@@ -14,7 +15,7 @@ import { NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackM
 const now = () => document.body.classList.contains('now');
 
 /* ========== 재생 화면 ========== */
-for (const [id, n] of Object.entries({ 'now-close': 'down', 'now-more': 'more', 'now-like': 'heart', 't-room': 'people', 't-sleep': 'timer', 't-share': 'share', 't-queue': 'queue', 'mini-room': 'people', 'mini-like': 'heart', mic: 'mic' })) setIcon($(id), n);
+for (const [id, n] of Object.entries({ 'now-close': 'down', 'now-more': 'more', 'now-like': 'heart', 't-room': 'people', 't-sleep': 'timer', 't-share': 'share', 't-queue': 'queue', 'mini-room': 'people', 'mini-like': 'heart', mic: 'mic', 'now-mic':'mic' })) setIcon($(id), n);
 $('create').append(ic('plus'), '만들기');
 for (const [k, n] of [['home', '홈'], ['search', '검색'], ['library', '내 라이브러리']]) document.querySelector(`[data-nav=${k}]`).append(ic(k), n);
 
@@ -34,39 +35,55 @@ const altFor = (t) => [uid(t),t.title,t.artist,t.duration,S.use,S.sources.join('
 function findAlternatives(t, retry = false) {
   const key = altFor(t), old = altJobs.get(key);
   if (!retry && old && Date.now() - old.at < 300000) return old.job;
-  const job = lookupAlternatives(t,S.sources,searchTracks,S.use);
+  const job = findLicensedAlternative(t,S.sources,searchTracks,S.use);
   altJobs.set(key,{at:Date.now(),job});
   if (altJobs.size>40) altJobs.delete(altJobs.keys().next().value);
   return job;
 }
 const altText = (r) => !r ? '허가된 대체 음원 자동 탐색 중…' : r.insufficient ? '곡 정보가 부족해 동일곡을 대조할 수 없어요.' : r.matches.length ? '동일곡 후보 ' + r.matches.length + '개 · 라이선스 표시 확인' : r.failed ? '일부 소스 응답 없음 · 확인된 후보가 없어요.' : '조건이 일치하는 허가된 대체 음원이 없어요.';
 function paintAlternatives(t) {
-  const box=$('alt-box'), yt=t?.source==='youtube';
-  box.hidden=!yt;
-  if (!yt) { altKey=''; altResult=null; return; }
-  $('yt-open').href='https://www.youtube.com/watch?v='+encodeURIComponent(t.id);
+  const box=$('alt-box'),yt=t?.source==='youtube',visible=!!t&&t.source!=='podcast';
+  box.hidden=!visible;
+  if(!visible){altKey='';altResult=null;altPending=false;return;}
+  $('yt-open').hidden=!yt;
+  if(yt)$('yt-open').href='https://www.youtube.com/watch?v='+encodeURIComponent(t.id);
   const key=altFor(t);
-  if (key!==altKey) {
-    altKey=key; altResult=null; altPending=true;
-    findAlternatives(t).then(r=>{if(altKey!==key||!current()||altFor(current())!==key)return;altResult=r;altPending=false;paintAlternatives(t);});
+  if(key!==altKey){
+    altKey=key;altResult=null;altPending=yt;
+    // Auto-check YouTube metadata as before; other audio tracks are checked on demand.
+    if(yt)findAlternatives(t).then(r=>{if(altKey!==key||!current()||altFor(current())!==key)return;altResult=r;altPending=false;paintAlternatives(t);}).catch(()=>{if(altKey===key){altResult={matches:[],failed:1};altPending=false;paintAlternatives(t);}});
   }
-  $('alt-status').textContent=altText(altResult);
-  $('alt-open').hidden=altPending || !altResult || !altResult.matches.length;
+  $('alt-status').textContent=altPending?altText(null):altResult?altText(altResult):'허가된 동일곡 후보 탐색';
+  $('alt-open').textContent=altResult?.matches?.length?'후보 보기':altResult?'다시 찾기':'찾기';
+  $('alt-open').hidden=altPending;
 }
-function showAlternatives(t,r) {
-  const body = h('div', {className:'alt-results'},h('p',{textContent:altText(r)}),
-    r.matches.length && h('p',{textContent:'제목·아티스트·길이가 일치하는 후보입니다. 동일 녹음 및 권리 여부는 원본 출처의 라이선스에서 확인하세요. 자동으로 교체하지 않습니다.'}),
-    ...r.matches.map(c=>h('div',{className:'alt-choice'},h('b',{textContent:c.title+' · '+c.artist}),h('small',{textContent:SOURCES[c.source].name+' · '+c.license+' · '+fmt(c.duration)}),h('a',{href:c.link,target:'_blank',rel:'noopener',textContent:'원본 및 라이선스 확인'}),h('button',{className:'btn alt',type:'button',textContent:'이 음원 재생',onclick:()=>{ $('dlg').close(); if(current()===t&&!R.room) P.replaceCurrent(c,t); else P.playList([c],0,'허가된 대체 음원 후보'); }}))),
-    r.failed && h('button',{className:'btn alt',type:'button',textContent:'다시 찾아보기',onclick:()=>openAlternatives(t,true)}));
-  sheet('허가된 대체 음원',body);
+function showAlternatives(t,result,{castOnly=false,target=null}={}) {
+  const r={...result,matches:castOnly?result.matches.filter(P.canSendTrack):result.matches};
+  const subtitle=castOnly?'스피커 전송이 가능한 공개 오디오 후보만 표시해요.':'제목·아티스트·길이가 일치하는 후보입니다. 동일 녹음 및 이용 권리는 원본 출처에서 확인하세요.';
+  const body=h('div',{className:'alt-results'},
+    h('p',{textContent:altText(r)}),h('p',{textContent:subtitle+' 자동으로 교체하지 않습니다.'}),
+    ...r.matches.map(c=>h('div',{className:'alt-choice'},h('b',{textContent:c.title+' · '+c.artist}),
+      h('small',{textContent:SOURCES[c.source].name+' · '+c.license+' · '+fmt(c.duration)+(P.canSendTrack(c)?' · Cast 가능':'')}),
+      h('a',{href:c.link,target:'_blank',rel:'noopener',textContent:'원본 및 라이선스 확인'}),
+      !castOnly&&h('button',{className:'btn alt',type:'button',textContent:'이 음원 재생',onclick:()=>{$('dlg').close();if(current()===t&&!R.room)P.replaceCurrent(c,t);else P.playList([c],0,'허가된 대체 음원 후보');}}),
+      P.canSendTrack(c)&&!R.room&&h('button',{className:'btn alt',type:'button',textContent:'스피커로 보내기',onclick:()=>openCastIntent({tracks:[c],ctx:'허가된 대체 음원',replaceOriginal:current()===t?t:null,target,play:true})}))),
+    h('button',{className:'btn alt',type:'button',textContent:'다시 찾아보기',onclick:()=>openAlternatives(t,true,{castOnly,target})}));
+  sheet(castOnly?'Cast 가능한 동일곡 후보':'허가된 대체 음원',body);
 }
-async function openAlternatives(t,retry=false) {
-  if (!t) return;
+let altDialogEpoch=0;
+async function openAlternatives(t,retry=false,options={}) {
+  if(!t)return note('먼저 곡을 선택해 주세요.');
+  const token=++altDialogEpoch,selected=current(),epoch=voiceEpoch,policy=altFor(t);
   note('허가된 대체 음원을 찾는 중이에요.');
-  showAlternatives(t,await findAlternatives(t,retry));
+  try {
+    const r=await findAlternatives(t,retry);
+    if(token!==altDialogEpoch||voiceEpoch!==epoch||altFor(t)!==policy||(t===selected&&current()!==t))return;
+    if(current()===t){altKey=altFor(t);altResult=r;altPending=false;paintAlternatives(t);}
+    showAlternatives(t,r,options);
+  }catch{if(token===altDialogEpoch&&voiceEpoch===epoch)note('대체 음원을 확인하지 못했어요. 다시 시도해 주세요.',true);}
 }
 hooks.alternatives=openAlternatives;
-$('alt-open').onclick=()=>{if(current()&&altResult)showAlternatives(current(),altResult);};
+$('alt-open').onclick=()=>{const t=current();if(!t)return;if(altResult?.matches?.length)showAlternatives(t,altResult);else openAlternatives(t,Boolean(altResult));};
 function paintCast(t) {
   const status=P.cast.status(), hint=P.castHint(t), enabled=P.castEnabled(t);
   for (const id of ['mini-cast','t-cast']) {
@@ -75,7 +92,8 @@ function paintCast(t) {
     b.setAttribute('aria-pressed',status.connected);
     b.onclick=P.castAction;
   }
-  $('cast-status').textContent=status.connected?status.name+' · '+(enabled?'스피커에서 재생':hint):hint;
+  $('cast-status').textContent=(status.connected?status.name+' · '+(enabled?'스피커에서 재생':hint):hint)+(S.favoriteSpeaker?' · 즐겨찾기 '+S.favoriteSpeaker.name:'');
+  $('cast-manage').onclick=speakerSheet;
   $('cast-disconnect').hidden=!status.connected;
   $('cast-disconnect').onclick=P.stopCast;
   $('mini-cast-disconnect').hidden=!status.connected||enabled;
@@ -229,47 +247,136 @@ async function search(q, source = 'all', play = false) {
   } catch (e) { note(e.message, true); }
 }
 
-/* ========== 음성 명령 ========== */
-function run(text) {
-  const c = parseCommand(text);
-  const act = {
-    next: () => step(1), prev: () => step(-1), pause: P.pause, resume: P.resume, mute: P.mute,
-    forward: () => seek(engine.position() + 15), back: () => seek(engine.position() - 15),
-    volumeUp: () => P.setVolume(S.volume + 15), volumeDown: () => P.setVolume(S.volume - 15), volume: () => P.setVolume(c.value),
-    shuffle: P.flipShuffle, repeat: P.flipRepeat, like: () => P.like(current()),
-    liked: () => (S.likes.length ? P.playAll(S.likes, '좋아요 한 곡') : note('아직 좋아요 한 곡이 없어요.')),
-    daily: () => { go('#/daily'); daily().then((d) => P.playAll(d.tracks, today().title), (e) => note(e.message, true)); },
-    sleep: () => P.setSleep(c.value), together: P.askHost,
-    podcast: () => (c.query ? search(c.query, 'podcast', true) : go('#/search/podcast')),
-    search: () => search(c.query, 'all', c.play), none: () => note('잘 못 들었어요. 다시 말해 주세요.'),
-  };
-  act[c.type]();
-  return c;
+/* ========== 음성·텍스트 명령과 스피커 ========== */
+let voiceEpoch=0;
+const preferences=()=>({favorite:S.favoriteSpeaker,recent:S.recentSpeaker,connected:P.cast.status().device});
+function speakerSheet(){
+  const status=P.cast.status(),favorite=S.favoriteSpeaker,recent=S.recentSpeaker;
+  sheet('스피커 관리',
+    h('p',{textContent:status.connected?'연결됨: '+status.name:status.reason}),
+    h('p',{textContent:favorite?'즐겨 쓰는 스피커: '+favorite.name:'저장된 즐겨 쓰는 스피커가 없어요.'}),
+    recent&&h('p',{textContent:'최근 연결: '+recent.name}),
+    status.connected&&status.device?.label&&item('heart',favorite&&sameReceiver(status.device,favorite)?'현재 스피커가 즐겨찾기에 저장됨':'현재 스피커 즐겨찾기 저장',()=>P.saveFavoriteSpeaker(),Boolean(favorite&&sameReceiver(status.device,favorite))),
+    favorite&&item('trash','즐겨찾기 삭제',P.clearFavoriteSpeaker),
+    current()&&item('cast',favorite?'즐겨 쓰는 스피커로 재생':'현재 곡 스피커로 보내기',()=>openCastIntent({target:favorite?{kind:'favorite'}:{kind:'speaker'},play:true})),
+    current()&&recent&&(!favorite||!sameReceiver(recent,favorite))&&item('cast','최근 연결한 스피커로 재생',()=>openCastIntent({target:{kind:'recent'},play:true})),
+    current()&&favorite&&item('cast','다른 스피커 선택',()=>{if(status.connected)return note('현재 연결을 해제한 후 기기를 선택해 주세요.');openCastIntent({target:{kind:'any'},play:true});}),
+    status.connected&&item('castOff','현재 스피커 연결 해제',P.stopCast),
+    h('p',{textContent:'스피커 이름과 식별 정보는 이 브라우저에만 저장됩니다. 신규 연결은 Google의 기기 선택 창에서 확인해야 해요.'}));
 }
-const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null;
-$('mic').onclick = () => {
-  if (!Rec) return note('이 브라우저는 음성 인식을 지원하지 않아요. 크롬이나 사파리에서 열어 주세요.', true);
-  if (rec) return rec.stop();
-  engine.unlock();
-  const was = S.playing;
-  if (was) engine.pause(); // 노래가 마이크로 들어가지 않게 내 기기만 잠시 멈춤
-  let heard = '', errored = false;
-  rec = new Rec();
-  Object.assign(rec, { lang: 'ko-KR', interimResults: true, maxAlternatives: 1 });
-  rec.onresult = (e) => { heard = [...e.results].map((r) => r[0].transcript).join(''); note(`"${heard}"`); };
-  rec.onerror = (e) => { errored = true; note(/not-allowed/.test(e.error) ? '마이크 사용이 막혀 있어요. 브라우저 설정에서 허용해 주세요.' : '잘 못 들었어요. 다시 말해 주세요.', true); };
-  rec.onend = () => {
-    rec = null; $('mic').setAttribute('aria-pressed', 'false');
-    let c = { type: 'none' };
-    if (heard) c = run(heard); else if (!errored) note('잘 못 들었어요. 다시 말해 주세요.');
-    if (was && !['pause', 'next', 'prev', 'resume'].includes(c.type)) engine.play();
+hooks.speakerSettings=speakerSheet;
+function openCastIntent({tracks=null,index=0,ctx='',target=null,play=true,replaceOriginal=null}={}){
+  if(R.room)return note('같이 듣기 방에서는 Cast를 사용할 수 없어요.',true);
+  const status=P.cast.status(),t=tracks?tracks[index]:current();
+  if(!t)return note('먼저 곡을 선택하거나 곡명으로 음성 명령해 주세요.');
+  const resolved=target?.kind==='any'?{device:null,hint:'Google Cast 스피커'}:resolveCastTarget(target,preferences());
+  if(resolved.missing)return note(resolved.hint,true);
+  if(!P.canSendTrack(t)){
+    if(!tracks)return openAlternatives(t,false,{castOnly:true,target});
+    return note('스피커로 보낼 수 없는 곡이에요.',true);
+  }
+  const intent={tracks,index,ctx,expected:resolved.device,play,replaceOriginal};
+  if(status.connected){
+    if(resolved.device&&!sameReceiver(status.device,resolved.device)){
+      sheet('다른 스피커에 연결되어 있어요',h('p',{textContent:status.name+' 연결 중 · 요청: '+resolved.hint}),h('p',{textContent:'현재 연결을 해제한 뒤 다시 명령해 주세요.'}),item('castOff','현재 연결 해제',P.stopCast));return;
+    }
+    $('dlg').close();return P.requestCastIntent(intent);
+  }
+  const submit=()=>{
+    if(!tracks&&current()!==t)return note('현재 곡이 바뀌었어요. 다시 선택해 주세요.',true);
+    // Direct click is required for the SDK chooser; no automatic device selection.
+    P.requestCastIntent(intent);
   };
-  $('mic').setAttribute('aria-pressed', 'true');
-  note('듣고 있어요. "비 오는 날 재즈 틀어줘"처럼 말해 주세요.');
-  try { rec.start(); } catch { rec = null; $('mic').setAttribute('aria-pressed', 'false'); }
-};
-
+  sheet('스피커로 전송',h('p',{textContent:t.title+' · '+(t.artist||SOURCES[t.source].name)}),
+    h('p',{textContent:'선택할 스피커: '+resolved.hint}),h('p',{textContent:status.reason}),
+    h('p',{textContent:'Google 기기 선택 창에서 스피커를 직접 선택해 주세요. 즐겨찾기와 다른 기기를 선택하면 전송하지 않아요.'}),
+    item('cast','Google Cast 기기 선택',submit));
+}
+function rememberQuery(q){S.recent=[q,...S.recent.filter(x=>x!==q)].slice(0,10);keep('recent');}
+async function voiceSearch(c,epoch){
+  const q=c.query?.trim();if(!q)return note('곡명이나 아티스트를 말씀해 주세요.');
+  if(c.type==='search'&&!c.play)return search(q,'all',false);
+  if(parseYouTubeLink(q)&&c.type==='search')return search(q,'all',true);
+  const revision=P.playRevision(),use=S.use,sourceIds=S.sources.join(',');
+  const castOnly=c.type==='castSearch';
+  if(castOnly&&R.room)return note('같이 듣기 방에서는 Cast를 사용할 수 없어요.',true);
+  rememberQuery(q);if(!castOnly)go('#/search/all/'+encodeURIComponent(q));note('음성 명령 검색 중: '+q);
+  const r=await searchVoiceTracks(q,{sources:S.sources,search:searchTracks,local:findLocal(q),adFree:S.adFree,castOnly,use,hasLocal:hasFile});
+  if(epoch!==voiceEpoch||revision!==P.playRevision()||use!==S.use||sourceIds!==S.sources.join(','))return;
+  if(!r.tracks.length)return note(castOnly?'허용된 스피커 전송용 오디오를 찾지 못했어요. 곡명을 다시 확인해 주세요.':r.failed?'일부 제공처에 연결하지 못했어요. 검색 결과를 확인해 주세요.':'재생 가능한 곡이 없어요.',true);
+  const t=r.tracks[0];
+  if(castOnly)return openCastIntent({tracks:r.tracks,ctx:'음성 검색 · '+q,target:c.target,play:true});
+  note('검색 결과 재생: '+t.title+(t.artist?' · '+t.artist:''));
+  P.playList(r.tracks,0,'음성 검색 · '+q);
+}
+async function voicePodcast(c,epoch){
+  if(!c.query)return go('#/search/podcast');
+  if(c.type==='castPodcast'&&R.room)return note('같이 듣기 중에는 Cast를 사용할 수 없어요.',true);
+  const revision=P.playRevision(),[show]=await findShows(c.query);
+  if(!show||epoch!==voiceEpoch||revision!==P.playRevision())return;
+  let tracks=await episodes(show.id);
+  if(epoch!==voiceEpoch||revision!==P.playRevision())return;
+  if(c.type==='castPodcast'){tracks=tracks.filter(P.canSendTrack);if(!tracks.length)return note('스피커로 전송 가능한 팟캐스트가 없어요.');return openCastIntent({tracks,ctx:show.title,target:c.target,play:true});}
+  if(tracks.length)P.playList(tracks,0,show.title);
+}
+async function run(text){
+  const epoch=++voiceEpoch;altDialogEpoch++;P.cancelCastIntent();
+  const c=parseVoiceCommand(text,preferences());
+  try{
+    if(c.type==='favoriteSave')return P.saveFavoriteSpeaker();
+    if(c.type==='favoriteClear')return P.clearFavoriteSpeaker();
+    if(c.type==='castDisconnect')return P.cast.status().connected?P.stopCast():note('연결된 스피커가 없어요.');
+    if(c.type==='alternative')return openAlternatives(current(),false,{castOnly:c.castOnly});
+    if(c.type==='castPlay')return openCastIntent({target:c.target,play:c.play});
+    if(c.type==='castLiked'||c.type==='castDaily'){
+      if(R.room)return note('같이 듣기 중에는 Cast를 사용할 수 없어요.');
+      const revision=P.playRevision(),tracks=(c.type==='castLiked'?S.likes:(await daily()).tracks).filter(P.canSendTrack);
+      if(epoch!==voiceEpoch||revision!==P.playRevision())return;
+      if(!tracks.length)return note('스피커로 보낼 수 있는 곡이 없어요.');
+      return openCastIntent({tracks,ctx:c.type==='castLiked'?'좋아요 · Cast':'오늘의 추천 · Cast',target:c.target});
+    }
+    if(c.type==='castSearch'||c.type==='search')return await voiceSearch(c,epoch);
+    if(c.type==='castPodcast'||c.type==='podcast')return await voicePodcast(c,epoch);
+    if(c.target){
+      const status=P.cast.status(),resolved=resolveCastTarget(c.target,preferences());
+      if(resolved.missing||!status.connected||resolved.device&&!sameReceiver(status.device,resolved.device))return note(resolved.missing?resolved.hint:'요청한 스피커가 연결되어 있지 않아요. 먼저 연결해 주세요.',true);
+    }
+    const act={
+      next:()=>step(1),prev:()=>step(-1),pause:P.pause,resume:P.resume,mute:P.mute,
+      forward:()=>seek(engine.position()+15),back:()=>seek(engine.position()-15),
+      volumeUp:()=>P.setVolume(S.volume+15),volumeDown:()=>P.setVolume(S.volume-15),volume:()=>P.setVolume(c.value),
+      shuffle:P.flipShuffle,repeat:P.flipRepeat,like:()=>P.like(current()),
+      liked:()=>S.likes.length?P.playAll(S.likes,'좋아요 한 곡'):note('아직 좋아요 한 곡이 없어요.'),
+      daily:async()=>{const revision=P.playRevision();go('#/daily');const d=await daily();if(epoch===voiceEpoch&&revision===P.playRevision())P.playAll(d.tracks,today().title);},
+      sleep:()=>P.setSleep(c.value),together:P.askHost,none:()=>note('잘 못 들었어요. 다시 말해 주세요.')
+    };
+    return await act[c.type]?.();
+  }catch(e){if(epoch===voiceEpoch)note(e?.message||'음성 명령을 실행할 수 없어요.',true);}
+}
+const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null;
+function micState(on){for(const id of ['mic','now-mic'])$(id).setAttribute('aria-pressed',String(on));}
+function voiceCommandSheet(){
+  ask('음성·텍스트 명령',[{label:'명령',ph:'예: 네스트 미니로 재즈 틀어줘',max:160}],'실행',text=>run(text),'예: 아이유 검색해 줘 / 재즈 틀어줘 / 즐겨찾기 스피커로 음악 틀어줘 / 대체 음원 찾아줘');
+}
+hooks.voiceCommands=voiceCommandSheet;
+function startSpeech(){
+  if(!Rec){note('이 브라우저에서는 음성 인식을 사용할 수 없어요. 텍스트 명령을 입력하세요.',true);return voiceCommandSheet();}
+  if(isPageHidden())return;
+  if(rec){rec.stop();return;}
+  // Don't pause or restart an unrelated song and don't play any silent unlock audio.
+  voiceEpoch++;altDialogEpoch++;P.cancelCastIntent();
+  let final='',errored=false;
+  const instance=new Rec();rec=instance;
+  Object.assign(instance,{lang:'ko-KR',continuous:false,interimResults:true,maxAlternatives:1});
+  instance.onresult=e=>{const result=recognitionText(e.results);final=result.final;note('“'+result.preview+'”');};
+  instance.onerror=e=>{errored=true;note(/not-allowed|service-not-allowed/.test(e.error)?'마이크 접근 권한을 확인해 주세요.':'음성 인식이 중단됐어요. 텍스트 명령도 사용할 수 있어요.',true);};
+  instance.onend=()=>{if(rec!==instance)return;rec=null;micState(false);if(final&&!errored&&!isPageHidden())run(final);else if(!errored)note('명령을 듣지 못했어요. 다시 시도해 주세요.');};
+  micState(true);note('듣고 있어요. “네스트 미니로 재즈 틀어줘”처럼 말해 주세요.');
+  try{instance.start();}catch{rec=null;micState(false);voiceCommandSheet();}
+}
+$('mic').onclick=$('now-mic').onclick=startSpeech;
+document.addEventListener('visibilitychange',()=>{if(isPageHidden()&&rec){const r=rec;rec=null;micState(false);try{r.abort();}catch{}}});
 /* ========== 단축키 ========== */
 addEventListener('keydown', (e) => {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || $('dlg').open || e.target.closest?.('input, textarea, select')) return;
