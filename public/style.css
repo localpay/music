@@ -90,7 +90,11 @@ footer a{display:inline-flex;align-items:center;min-height:44px;text-decoration:
 form.find{display:flex;gap:8px;margin-bottom:14px}
 .find input,dialog input[type=text]{width:100%;min-width:0;height:52px;padding:0 16px;border:1px solid transparent;border-radius:10px;background:var(--ink);color:#111312}
 .find input::placeholder,dialog input::placeholder{color:#565d56;opacity:1}
-.find button,.btn{height:52px;padding:0 18px;border-radius:10px;background:var(--ink);color:#111312;font-weight:700;white-space:nowrap;text-align:center}
+/* Shared rectangular actions: anchor and button share the same centered layout.
+   A minimum instead of a fixed height preserves equal padding for wrapped labels. */
+.find button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;height:auto;padding:12px 18px;border-radius:10px;background:var(--ink);color:#111312;font:inherit;font-weight:700;line-height:1.4;white-space:normal;text-align:center;vertical-align:middle}
+.find button{height:52px;padding:0 18px;white-space:nowrap;flex:none}
+a.btn{text-decoration:none}
 .btn.alt{background:var(--s2);color:var(--ink)}
 
 #dock{position:fixed;z-index:10;inset:auto 0 0;padding-bottom:var(--safe);background:linear-gradient(transparent,var(--bg) 26px)}
@@ -150,7 +154,7 @@ dialog{border:0;color:var(--ink);background:var(--s1);width:100%;max-width:520px
 dialog::backdrop{background:#0009}
 dialog h2{font-size:19px;font-weight:800;margin-bottom:10px;line-height:1.35}
 dialog p{color:var(--soft);font-size:15px;margin-bottom:12px}
-dialog .item{width:100%;min-height:52px;display:flex;align-items:center;gap:14px}
+dialog .item{width:100%;min-height:52px;height:auto;display:flex;align-items:center;gap:14px;padding:8px 0;line-height:1.45}
 dialog form{display:grid;gap:12px}
 dialog label{display:grid;gap:6px;font-size:14px;color:var(--soft)}
 @media (min-width:760px){dialog{margin:auto;border-radius:18px}#mini{max-width:760px;margin:0 auto 4px}.hero{border-radius:0 0 18px 18px;overflow:hidden}.day{height:280px}.hero.mix{display:flex;gap:26px;align-items:end}.hero.mix .cover{margin:0;flex:none}}
@@ -296,4 +300,17 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 #cast-line{flex-wrap:wrap}#cast-status{flex:1;min-width:120px}#cast-manage{color:var(--ink)}
 #now header #now-mic{flex:none}
 
-.cast-diagnostic{display:grid;gap:10px}.cast-diagnostic h3{margin:8px 0 0}.cast-diagnostic p{margin:0;line-height:1.5}.cast-diag-card{border:1px solid #ffffff20;border-radius:14px;padding:14px;display:grid;gap:8px}.cast-diag-line{font-weight:500;color:var(--ink);overflow-wrap:anywhere}.cast-diag-error{color:#ffba9f}.cast-diag-link{display:block;color:var(--ink);text-decoration:underline;overflow-wrap:anywhere}.cast-diagnostic .btn{width:100%;justify-content:center;text-align:center}.cast-diagnostic .btn[hidden]{display:none}.cast-diagnostic .item{text-align:left}
+/* Cast diagnostic: the Chrome anchor used to be display:block + fixed height,
+   which left its text at the top of the box. Keep plain help links separate
+   from link-buttons and center every actionable label on both axes. */
+.cast-diagnostic{display:grid;gap:10px}
+.cast-diagnostic h3{margin:8px 0 0}
+.cast-diagnostic p{margin:0;line-height:1.5}
+.cast-diag-card{border:1px solid #ffffff20;border-radius:14px;padding:14px;display:grid;gap:8px}
+.cast-diag-line{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.cast-diag-error{color:#ffba9f}
+.cast-diag-link:not(.btn){display:block;color:var(--ink);text-decoration:underline;overflow-wrap:anywhere;padding-block:4px;line-height:1.45}
+.cast-diagnostic .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;height:auto;padding:12px 16px;line-height:1.4;white-space:normal;text-align:center;text-decoration:none;overflow-wrap:anywhere}
+.cast-diagnostic .btn[hidden]{display:none}
+.cast-diagnostic .item{text-align:left}
+

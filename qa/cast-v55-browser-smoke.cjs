@@ -46,6 +46,18 @@ async function open(browser,track,unsupported){
     await p.getByText('브라우저: 삼성 인터넷',{exact:true}).waitFor();
     assert.match(await p.locator('.cast-diag-card').innerText(),/현재 곡은 YouTube 공식 영상/);
     assert.match(await p.getByRole('link',{name:'Google Chrome에서 열기'}).getAttribute('href'),/^intent:\/\/waveroom\.fixture\.invalid\//);
+    // v5.6: inspect the real text box relative to its action rectangle.
+    // The Chrome anchor previously had display:block with a fixed height.
+    const buttons=await p.locator('.cast-diagnostic .btn:not([hidden])').evaluateAll(els=>els.map(el=>{
+      const style=getComputedStyle(el), rect=el.getBoundingClientRect(), range=document.createRange();
+      range.selectNodeContents(el);const text=range.getBoundingClientRect();
+      return {label:el.textContent,display:style.display,align:style.alignItems,justify:style.justifyContent,
+        delta:Math.abs((text.top+text.bottom-rect.top-rect.bottom)/2),height:rect.height,decoration:style.textDecorationLine};
+    }));
+    assert.ok(buttons.length>=3);
+    for(const b of buttons){assert.equal(b.display,'flex',b.label);assert.equal(b.align,'center',b.label);assert.equal(b.justify,'center',b.label);assert.ok(b.delta<=3,b.label+' '+b.delta);assert.ok(b.height>=52,b.label);}
+    assert.equal(buttons.find(b=>b.label==='Google Chrome에서 열기').decoration,'none');
+
     assert.equal(await p.getByRole('button',{name:'Google Cast 기기 선택',exact:true}).count(),0);
     // Alternative search is explicitly selected, never implicitly played.
     await p.getByRole('button',{name:'전송 가능한 공개 오디오 찾기'}).click();
