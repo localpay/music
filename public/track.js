@@ -5,7 +5,7 @@ import { licenseFields, licenseOf } from './license.js';
 export const str = (v, n) => String(v ?? '').slice(0, n);
 export const https = (v) => (/^https:\/\//.test(v) ? str(v, 1000) : '');
 const ID = {
-  youtube: /^[\w-]{11}$/, audius: /^\w{1,20}$/, podcast: /^\d{1,20}$/, local: /^[a-z0-9]{1,20}$/,
+  youtube: /^[\w-]{11}$/, audius: /^\w{1,20}$/, podcast: /^\d{1,20}$/, local: /^[a-z0-9]{1,20}$/, station: /^[0-9a-f-]{36}$/,
   jamendo: /^\d{1,12}$/, openverse: /^[0-9a-f-]{36}$/, archive: /^[\w.-]{1,100}~[a-z0-9]{1,8}$/, commons: /^\d{1,15}$/, freesound: /^\d{1,15}$/,
 };
 const SITE = { audius: 'Audius', jamendo: 'Jamendo', openverse: 'Openverse', archive: 'Internet Archive', commons: 'Wikimedia Commons', freesound: 'Freesound' };
@@ -19,6 +19,8 @@ function onHost(v, ok) {
   try { u = new URL(v); } catch { return ''; }
   return u.protocol === 'https:' && !u.username && !u.password && !u.port && ok(u.hostname) && u.href.length <= 1000 ? u.href : '';
 }
+// 방송국 주소는 정해져 있지 않아 https만 허용. 서버가 부르지 않고 <audio>에서만 사용
+function secureStream(v) { try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && u.href.length <= 1000 ? u.href : ''; } catch { return ''; } }
 export const audiusStream = (id) => `https://api.audius.co/v1/tracks/${encodeURIComponent(id)}/stream?app_name=sorichang`;
 
 // 내 파일(local)은 기기 밖에서 재생할 수 없으므로 allowLocal일 때만 통과
@@ -34,6 +36,7 @@ export function cleanTrack(t, { allowLocal = false } = {}) {
   if (t.source === 'audius') out.stream = audiusStream(out.id);
   if (t.source === 'podcast' && !(out.stream = https(t.stream))) return null;
   if (strict && !(out.stream = onHost(t.stream, strict))) return null;
+  if (t.source === 'station') { if (!(out.stream = secureStream(t.stream))) return null; out.live = true; }
   // 표시 문구와 adFree는 받은 값을 믿지 않고 라이선스에서 다시 계산
   if (SITE[t.source]) Object.assign(out, licenseFields({ ...out, license: str(t.license, 80), licenseUrl: str(t.licenseUrl, 200) }, SITE[t.source]));
   if (strict && (!out.license || licenseOf(out)?.code === 'arr')) return null;

@@ -9,6 +9,7 @@ export const SOURCES = {
   commons: { rank: 6, name: 'Wikimedia Commons', badge: '광고 없음 · 공개 음원', adFree: true, player: 'audio', site: 'Wikimedia Commons' },
   freesound: { rank: 7, name: 'Freesound 클립', badge: '광고 없음 · CC0 클립', adFree: true, player: 'audio', site: 'Freesound' },
   podcast: { rank: 8, name: '팟캐스트', badge: '팟캐스트', adFree: true, player: 'audio', site: 'Apple 팟캐스트' },
+  station: { rank: 8.5, name: '찬양 라디오', badge: '인터넷 라디오 · 방송 광고 나올 수 있음', adFree: false, player: 'audio', site: '방송국 홈페이지' },
   youtube: { rank: 9, name: 'YouTube', badge: 'YouTube 공식 재생 · 광고 나올 수 있음', adFree: false, player: 'youtube', site: 'YouTube' },
 };
 export const MUSIC = ['audius', 'jamendo', 'openverse', 'archive', 'commons', 'freesound']; // 광고 없는 음악 소스
@@ -55,6 +56,7 @@ export function errorText(source, code, online = true) {
     return 'YouTube에서 이 영상을 재생하지 못했어요.';
   }
   if (source === 'local') return '이 브라우저가 재생할 수 없는 파일이에요. mp3로 바꿔서 다시 골라 주세요.';
+  if (source === 'station') return '지금은 이 방송에 연결할 수 없어요. 방송이 쉬는 중이거나 이 브라우저가 지원하지 않는 형식일 수 있어요.';
   if (code === 3) return '이 브라우저가 지원하지 않는 오디오 형식이에요.';
   return '음원을 불러오지 못했어요. 네트워크를 확인하거나 다른 곡을 골라 주세요.';
 }

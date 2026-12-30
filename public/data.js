@@ -68,6 +68,9 @@ export async function suggestKeywords(q, source='all', signal) {
 }
 export const searchTracks = (source, q) => cached(`/api/search?source=${source}&q=${encodeURIComponent(q)}`, LIMIT[source] && source);
 export const searchRadio = (q) => cached(`/api/search?source=youtube&live=1&q=${encodeURIComponent(q)}`);
+export const findStations = (q = '') => cached(`/api/stations?q=${encodeURIComponent(q)}`);
+const counted = new Set();
+export function countStation(t) { if (counted.has(t.id)) return; counted.add(t.id); api(`/api/station-play?id=${t.id}`).catch(() => {}); }
 export function songRadio(t) {
   const path = `/api/radio?${t.source === 'youtube' ? `v=${t.id}` : `q=${encodeURIComponent(t.title)}&a=${encodeURIComponent(t.artist || '')}`}`;
   return once(path, () => api(path));

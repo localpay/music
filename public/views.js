@@ -1,6 +1,6 @@
 // 화면별 내용. 각 함수는 요소 목록을 돌려주고, 재생은 player.js에 맡깁니다.
 import { $, ask, artOf, cover, fmt, h, hash, ib, ic, item, note, pickFiles, saveFile, share, sheet, sky, total } from './ui.js';
-import { episodes, findShows, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, songRadio, suggestKeywords, topShows, trending, underground } from './data.js';
+import { episodes, findShows, findStations, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, songRadio, suggestKeywords, topShows, trending, underground } from './data.js';
 import { youtubeMusicRadio } from './radio.js';
 import { outsideLinks } from './outside.js';
 import { findLocal, forgetFile, hasFile, keptBytes, localTracks, matchLocal, renameFile } from './local-files.js';
@@ -80,7 +80,7 @@ export function trackMenu(t, extra = []) {
     item('later', '다음 곡으로 추가', () => P.enqueue(t, true)), item('plus', '재생목록 끝에 넣기', () => P.enqueue(t)),
     item('library', '플레이리스트에 담기', () => P.addTo(t)), item('heart', P.liked(t) ? '좋아요 취소' : '좋아요', () => P.like(t)),
     t.artist && t.source === 'audius' && item('search', `${t.artist} 더 듣기`, () => go(`#/artist/audius/${encodeURIComponent(t.artist)}`)),
-    t.source !== 'podcast' && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
+    t.source !== 'podcast' && !t.live && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
     t.source === 'youtube' && matchLocal(t) && item('yt', '내 파일 대신 YouTube 영상으로 재생', () => P.playList([t], 0, 'YouTube', { exact: true })),
     t.source === 'local' && item('edit', '제목과 가수 고치기', () => ask('제목과 가수', [{ label: '제목', value: t.title, max: 100 }, { label: '가수', value: t.artist || '', max: 60, ph: '예: F.I.A' }], '저장', (title, artist) => { Object.assign(t, renameFile(t.id, title, artist)); note('고쳤어요. 검색할 때 이 이름으로 찾아요.'); render(); })),
     t.source === 'youtube' && item('yt', 'YouTube에서 열기', () => window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(t.id), '_blank', 'noopener,noreferrer')),
@@ -315,6 +315,18 @@ const ALTS = {
 const RADIO = ['로파이', '재즈', '찬양', '찬양 피아노', 'CCM', '클래식', '카페 음악', '수면 음악', '기독교 라디오', '라디오 방송'];
 const radioSection = (q, max = 25) => sec('YouTube 라디오', later(() => searchRadio(q), (ts) => (ts.length ? rows(ts.slice(0, max), `"${q}" 라디오`) : empty(`지금 방송 중인 "${q}" 라디오가 없어요. 더 짧은 말로 찾아 보세요.`))));
 
+// 인터넷 라디오 방송국. 이 기기가 HLS를 재생할 수 없으면 그 방송은 뺌
+const hls = () => Boolean(document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'));
+export const canStation = (t) => Boolean(t.stream) && (!t.hls || hls());
+const stationSection = (q, max = 60) => sec('찬양 라디오',
+  max > 10 && h('p', { className: 'meta', textContent: '방송국이 직접 내보내는 24시간 방송이에요. 방송에 따라 말씀이나 광고가 나올 수 있어요. 방송국 이름이나 "재즈" 같은 장르로도 찾을 수 있어요.' }),
+  later(() => findStations(q), (all) => {
+    const ts = all.filter(canStation).slice(0, max), web = all.filter((t) => t.outside).slice(0, max > 10 ? 6 : 2);
+    if (!ts.length && !web.length) return empty(`"${q}" 방송을 찾지 못했어요. 방송국 이름을 짧게 넣어 보세요.`, act('play', '찬양 라디오 전체 보기', '#/search/station'));
+    return [rows(ts, '찬양 라디오'), web.length > 0 && [h('p', { className: 'meta', textContent: '아래 방송은 보안 연결(https)을 지원하지 않아 방송국 홈페이지에서 들을 수 있어요.' }),
+      h('div', { className: 'next' }, web.map((t) => h('a', { className: 'btn alt', href: t.link, target: '_blank', rel: 'noopener noreferrer' }, ic('link'), t.title)))]];
+  }));
+
 // 검색용 공개 API가 없는 곳은 공식 검색으로 연결하고, 받은 파일을 내 파일에 넣어 듣게 함
 const moreFree = (q) => sec('다른 사이트에서 찾기',
   h('p', { className: 'meta', textContent: '검색어를 그대로 넣어 각 사이트의 검색 결과를 열어요. 이용 조건을 확인하고 받은 mp3를 내 파일에 넣으면 광고 없이 들을 수 있고, 다음 검색부터 맨 위에 나와요.' }),
@@ -409,7 +421,7 @@ export const VIEWS = {
         rows(x.tracks, d.title)] : empty('지금은 추천할 곡이 없어요. 다른 활동을 골라 보세요.', toSearch())))];
   },
   search(source, q) {
-    const kinds = [['all', '전체'], ['local', '내 파일'], ...S.sources.map((id) => [id, SOURCES[id].name]), ['podcast', '팟캐스트'], ...(S.adFree ? [] : [['youtube', 'YouTube']]), ['radio', 'YouTube 라디오']];
+    const kinds = [['all', '전체'], ['local', '내 파일'], ...S.sources.map((id) => [id, SOURCES[id].name]), ['podcast', '팟캐스트'], ...(S.use === 'commercial' ? [] : [['station', '찬양 라디오']]), ...(S.adFree ? [] : [['youtube', 'YouTube']]), ['radio', 'YouTube 라디오']];
     if (!kinds.some(([k]) => k === source)) source = 'all';
     const form = searchBox({value:q||'',source,enabled:S.sources,submit:text=>hooks.search(text,source),request:suggestKeywords,getLocal:()=>{
       // 저장된 메타데이터만 읽으며 개인 라이브러리/최근 기록을 서버로 보내지 않음
@@ -423,10 +435,12 @@ export const VIEWS = {
     const autoBg=h('input',{type:'checkbox',role:'switch',checked:S.autoBackground,onchange:()=>{if(!P.setAutoBackground(autoBg.checked)){autoBg.checked=S.autoBackground;note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');}else {note(S.autoBackground?'자동 전환 켜짐 · 화면이 숨겨질 때 오디오로 전환해요.':'자동 전환 꺼짐');render();}}});
     const out = [head('검색'), form, h('label', {className:'switch'}, h('span',{textContent:'백그라운드 자동 전환'}),autoBg), h('label', { className: 'switch' }, h('span', { textContent: '잠금 재생 우선' }), lock), h('label', { className: 'switch' }, h('span', { textContent: '광고 없는 곡만 보기' }), flip),
       h('div', { className: 'seg', role: 'group', 'aria-label': '소스' }, kinds.map(([k, l]) => chip(l, () => go(`#/search/${k}${q ? `/${encodeURIComponent(q)}` : ''}`), { on: k === source })))];
+    if (source === 'station') return [...out, stationSection(q)];
     if (!q && source === 'radio') return [...out, sec('YouTube 라디오', h('p', { className: 'meta', textContent: '지금 방송 중인 YouTube 라이브 라디오를 찾아요. 분위기, 장르나 방송국 이름으로 검색해 보세요.' }),
       h('div', { className: 'seg' }, RADIO.map((r) => chip(r, () => hooks.search(r, 'radio')))))];
     if (!q) {
       if (S.recent.length) out.push(sec('최근 검색', h('div', { className: 'seg' }, S.recent.map((r) => chip(r, () => hooks.search(r, source))), chip('기록 지우기', () => { S.recent = []; keep('recent'); render(); }, { icon: 'trash' }))));
+      if (S.use !== 'commercial') out.push(h('div', { className: 'next' }, act('play', '24시간 찬양 라디오', '#/search/station')));
       out.push(sec('둘러보기', h('div', { className: 'grid' }, MIXES.map((m) => mixCard(m)))));
       return out;
     }
@@ -458,6 +472,7 @@ export const VIEWS = {
     if (show('youtube') && !S.adFree) out.push(part('youtube', 'YouTube', () => searchTracks('youtube', q), (ts) => rows(all ? ts.slice(0, 10) : ts, ctx, opt)));
     // 라디오 검색은 하루 검색 한도를 따로 쓰므로, 라디오를 찾는 말이 아니면 버튼을 눌렀을 때만 찾음
     if (all && !S.adFree) out.push(/라디오|radio/i.test(q) ? radioSection(q, 5) : h('div', { className: 'next' }, act('play', `"${q}" YouTube 라디오 찾기`, `#/search/radio/${encodeURIComponent(q)}`)));
+    if (all && S.use !== 'commercial' && /찬양|찬송|ccm|기독|복음|워십|극동|cbs|라디오|radio/i.test(q)) out.push(stationSection(/라디오|radio/i.test(q) ? q.replace(/라디오|radio/gi, ' ').trim() : q, 4));
     if (all || source === 'local') out.push(moreFree(q));
     update();
     return out;

@@ -56,7 +56,7 @@ export const sleeping = () => Boolean(sleepTimer || sleepEnd);
 const engineEvents = {
   state(on) {
     S.playing = on; S.waiting = false;
-    if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); feedRadio(); }
+    if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); feedRadio(); if (current()?.source === 'station') hooks.stationPlayed?.(current()); }
     else if(engine.isAudio()){S.want=false;checkpoint(true);}
     notify();
   },
@@ -549,6 +549,7 @@ export function pause() {
 export const isOn = () => S.playing || (S.want && (current()?.source === 'youtube' || S.waiting));
 export const toggle = () => (isOn() ? pause() : resume());
 export function seek(p) {
+  if (current()?.live) return; // 라이브는 위치를 옮길 수 없음
   probeSeek++;
   const d = engine.duration();
   p = Math.max(0, d ? Math.min(d, p) : p);

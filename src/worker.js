@@ -3,6 +3,7 @@ import { MIXES, GENRES } from '../public/mixes.js';
 import { toEpisode, toShow, toTopShow, podcastUrl } from '../public/podcast.js';
 import { ADAPTERS, SourceError, enabledSources, runSource, searchSource, syncResting } from './sources/index.js';
 import { canSuggestRemote, metadataSuggestions, suggestionSources } from '../public/suggestions.js';
+import { countPlay, findStations } from './stations.js';
 import { mixRadio, radioQueries } from '../public/radio.js';
 import { newCode, CODE } from './room.js';
 export { Room } from './room.js';
@@ -131,6 +132,15 @@ async function handle(url, env) {
       if (!q) throw new ApiError(400, '검색어를 입력해 주세요.');
       if (source === 'youtube' && p.get('live') === '1') return list(searchRadio(env, q), 1800); // 방송이 끝날 수 있어 30분만 보관
       return music ? runSource(source, env, use, (a, ctx) => searchSource(a, ctx, q)) : list(searchYouTube(env, q));
+    }
+    case '/api/stations':
+      try { return { tracks: await findStations((p.get('q') || '').trim().slice(0, 60)), ttl: 3600 }; }
+      catch { throw new ApiError(502, '라디오 목록 서버가 응답하지 않아요. 잠시 후 다시 시도해 주세요.'); }
+    case '/api/station-play': {
+      const id = p.get('id') || '';
+      if (!/^[0-9a-f-]{36}$/.test(id)) throw new ApiError(400, '방송국 번호가 올바르지 않아요.');
+      await countPlay(id);
+      return { tracks: [], ttl: 0 };
     }
     case '/api/radio': {
       const v = p.get('v') || '', title = (p.get('q') || '').trim().slice(0, 100), artist = (p.get('a') || '').trim().slice(0, 60);

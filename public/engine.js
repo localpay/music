@@ -5,7 +5,7 @@ import { fileOf } from './local-files.js';
 import { isPageHidden } from './background.js';
 
 function createAudio(audio, on) {
-  let track=null, blob='', generation=0, attempt=0, pending=null, intended=false;
+  let track=null, blob='', generation=0, attempt=0, pending=null, intended=false, stale=false;
   const free=()=>{if(blob)URL.revokeObjectURL(blob);blob='';};
   const live=fn=>()=>{if(track)fn();};
   const applySeek=()=>{
@@ -20,6 +20,8 @@ function createAudio(audio, on) {
   };
   const play=()=>{
     if(!track)return;
+    // 라이브 방송은 멈췄다 켜면 예전 소리가 아니라 지금 방송부터 다시 받음
+    if(stale){stale=false;audio.src=track.stream;}
     intended=true;
     const token=generation,id=++attempt;
     const rejected=e=>{
@@ -49,7 +51,7 @@ function createAudio(audio, on) {
   audio.addEventListener('error',live(()=>{if(audio.getAttribute('src')){intended=false;attempt++;on.error(audio.error?.code||0);}}));
   return {
     load(t,pos,go){
-      generation++;attempt++;intended=Boolean(go);
+      generation++;attempt++;intended=Boolean(go);stale=false;
       const old=blob;blob='';track=t;pending=pos>0?pos:null;
       if(t.source==='local')blob=URL.createObjectURL(fileOf(t.id));
       // Preserve the original element and its media session across tracks.
@@ -63,7 +65,7 @@ function createAudio(audio, on) {
     },
     stop(){generation++;attempt++;intended=false;track=null;pending=null;audio.pause();audio.removeAttribute('src');audio.load?.();free();},
     play,
-    pause(){intended=false;attempt++;audio.pause();},
+    pause(){intended=false;attempt++;audio.pause();stale=Boolean(track?.live);},
     seek,
     position:()=>pending??(audio.currentTime||0),
     duration:()=>audio.duration,
@@ -123,6 +125,7 @@ export function createEngine(audioEl, on, cast = null) {
     isAudio: () => now === players.audio,
     load(t, pos = 0, go = true, useCast = false, adopt = false) {
       const next = useCast ? cast : players[SOURCES[t.source].player];
+      if (t.live) pos = 0;
       if (now && now !== next) now.stop();
       track = t; now = next;
       if (!adopt || !next.adopt?.(t)) next.load(t, pos, go);

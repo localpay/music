@@ -2,6 +2,14 @@
 
 광고 없는 음악을 먼저 들려주는 플레이어. Vanilla JavaScript와 Cloudflare Workers로 만들었고 빌드 과정이 없습니다.
 
+## v6.8에서 바뀐 것 — 찬양 라디오
+
+- **찬양 라디오**: 검색의 "찬양 라디오" 탭에서 CBS JOY4U 같은 인터넷 라디오를 듣습니다. 방송국 이름이나 장르로도 찾습니다. 한국 방송이 먼저 나옵니다.
+- 목록은 [Radio Browser](https://api.radio-browser.info/) 공개 API에서 받습니다(키 없음, YouTube 한도와 무관, 1시간 재사용). 소리는 서버를 거치지 않고 방송국에서 직접 재생하며 저장하지 않습니다.
+- 서명된 임시 주소와 제3자 재중계로 확인된 주소는 뺍니다. http로만 방송하는 곳(극동방송, WOWCCM)은 https 화면에서 재생할 수 없어 방송국 홈페이지로 연결합니다.
+- 목록이 공개라는 것이 방송의 외부 재생 허락을 뜻하지는 않습니다. 교회 사이트 등으로 널리 쓰려면 방송국에 확인하세요. "상업적 이용"으로 설정하면 이 탭이 나오지 않습니다.
+- 라이브라서 되감기, 같이 듣기, Cast는 지원하지 않습니다.
+
 ## v6.7에서 바뀐 것 — 곡 라디오
 
 - **이 곡으로 라디오**: 곡 메뉴나 재생 화면에서 누르면 고른 곡부터 재생하고 비슷한 곡을 이어 붙입니다. 끝나기 세 곡 전쯤 그때 듣던 곡을 기준으로 더 찾습니다.
@@ -222,6 +230,7 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 | `public/file-store.js` | 내 파일 보관함(IndexedDB) |
 | `public/outside.js` | 외부 사이트 검색 링크 목록 |
 | `public/radio.js` | 곡 라디오의 검색어와 섞는 규칙 |
+| `src/stations.js` | 인터넷 라디오 방송국 찾기(Radio Browser) |
 | `src/sources/` | 소스 어댑터(audius, jamendo, openverse, archive, commons, freesound), 실행기(index), 장르 매핑표(genres) |
 | `src/worker.js` | 검색·추천 API, 요청 제한 |
 | `src/room.js` | 같이 듣기 방 (Durable Object) |

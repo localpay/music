@@ -1,6 +1,6 @@
 // 앱의 시작점: 화면 이동, 재생 화면 그리기, 검색, 음성, 단축키, 설치
 import { $, artOf, fmt, h, ic, item, note, setIcon, share, sheet, ask } from './ui.js';
-import { api, episodes, findShows, loadSources, refreshTracks, resolveLink, searchRadio, searchTracks } from './data.js';
+import { api, countStation, episodes, findShows, findStations, loadSources, refreshTracks, resolveLink, searchRadio, searchTracks } from './data.js';
 import { findLocal, hasFile } from './local-files.js';
 import { parseYouTubeLink } from './commands.js';
 import { parseVoiceCommand, searchVoiceTracks, findLicensedAlternative, resolveCastTarget, sameReceiver, recognitionText } from './voice.js';
@@ -12,7 +12,7 @@ import * as P from './player.js';
 import { bindPlaybackLifecycle, isPageHidden, isDirectAudio } from './background.js';
 import { isYouTubeMusicTrack, youtubeMusicUrl, youtubeMusicIntent, youtubeMusicSearch } from './youtube-music.js';
 import { R, S, current, engine, hooks, keep, seek, step } from './player.js';
-import { radioTracks, NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackMenu } from './views.js';
+import { canStation, radioTracks, NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackMenu } from './views.js';
 
 const now = () => document.body.classList.contains('now');
 
@@ -378,6 +378,7 @@ async function search(q, source = 'all', play = false) {
     S.recent = [q, ...S.recent.filter((x) => x !== q)].slice(0, 10); keep('recent');
     go(`#/search/${source}/${encodeURIComponent(q)}`);
     if (!play) return;
+    if (source === 'station') { const ts = (await findStations(q)).filter(canStation); if (ts.length) P.playList(ts, 0, '찬양 라디오'); return; }
     if (source === 'radio') { const ts = S.adFree ? [] : await searchRadio(q); if (ts.length) P.playList(ts, 0, `"${q}" 라디오`); return; }
     if (source === 'podcast') { const [p] = await findShows(q); if (p) P.playList(await episodes(p.id), 0, p.title); return; }
     // 재생 순서: 내 파일 → 광고 없는 음원 → (토글을 껐을 때만) 유튜브
@@ -675,7 +676,7 @@ addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.class
 addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); document.body.classList.remove('drop'); P.takeFiles([...e.dataTransfer.files]); });
 
 /* ========== 연결 ========== */
-Object.assign(hooks, { paint, render, go, route, search, radio: radioTracks });
+Object.assign(hooks, { paint, render, go, route, search, radio: radioTracks, stationPlayed: countStation });
 $('dlg').onclick = (e) => { if (e.target === $('dlg')) $('dlg').close(); };
 $('create').onclick = () => {
   const old = P.lastRoom();
