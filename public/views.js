@@ -78,6 +78,7 @@ export function creditSheet(t) {
     t.attribution && item('copy', '출처 문구 복사', async () => { try { await navigator.clipboard.writeText(t.attribution); note('출처 문구를 복사했어요.'); } catch { note(t.attribution); } }));
 }
 export function trackMenu(t, extra = []) {
+  if (t.source === 'shared') { sheet(t.title, h('p', { textContent: '방에 있는 동안만 함께 듣는 파일이에요. 내 라이브러리에는 저장되지 않아요.' }), item('share', '방에 초대하기', P.invite), item('queue', '방 재생목록 보기', () => go('#/queue')), extra); return; }
   sheet(t.title, P.canRadio(t) && item('play', '이 곡으로 라디오 듣기', () => P.startRadio(t)),
     t.source === 'youtube' && !t.live && item('yt', 'YouTube Music에서 라디오 열기', () => window.open(youtubeMusicRadio(t.id), '_blank', 'noopener,noreferrer')),
     item('later', '다음 곡으로 추가', () => P.enqueue(t, true)), item('plus', '재생목록 끝에 넣기', () => P.enqueue(t)),
@@ -85,6 +86,7 @@ export function trackMenu(t, extra = []) {
     t.artist && t.source === 'audius' && item('search', `${t.artist} 더 듣기`, () => go(`#/artist/audius/${encodeURIComponent(t.artist)}`)),
     !isSpoken(t) && !t.live && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
     t.source === 'youtube' && matchLocal(t) && item('yt', '내 파일 대신 YouTube 영상으로 재생', () => P.playList([t], 0, 'YouTube', { exact: true })),
+    t.source === 'local' && hasFile(t.id) && item('people', R.room ? '방에 담아 같이 듣기' : '다른 사람과 같이 듣기', () => P.shareFile(t)),
     t.source === 'local' && item('edit', '제목과 가수 고치기', () => ask('제목과 가수', [{ label: '제목', value: t.title, max: 100 }, { label: '가수', value: t.artist || '', max: 60, ph: '예: F.I.A' }], '저장', (title, artist) => { Object.assign(t, renameFile(t.id, title, artist)); note('고쳤어요. 검색할 때 이 이름으로 찾아요.'); render(); })),
     t.source === 'youtube' && item('yt', 'YouTube에서 열기', () => window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(t.id), '_blank', 'noopener,noreferrer')),
     isMusic(t.source) && item('info', '출처와 라이선스', () => creditSheet(t)),
@@ -570,7 +572,7 @@ export const VIEWS = {
   history: () => [head('최근 들은 곡', true), S.history.length ? rows(S.history, '최근 들은 곡') : empty('아직 들은 곡이 없어요.', toDaily(), toSearch())],
   files() {
     const ts = localTracks(), lost = ts.filter((t) => !hasFile(t.id)).length;
-    return [head('내 파일', true), h('p', { className: 'meta', textContent: `이 기기의 브라우저에만 보관하고 서버로 보내지 않아요.${keptBytes() ? ` 지금 ${size(keptBytes())}를 쓰고 있어요.` : ''} 방문 기록과 사이트 데이터를 지우면 함께 지워지니 원본은 따로 보관해 주세요.` }),
+    return [head('내 파일', true), h('p', { className: 'meta', textContent: `이 기기의 브라우저에만 보관해요. 같이 듣기 방에 담은 파일만 방 사람들에게 전달돼요.${keptBytes() ? ` 지금 ${size(keptBytes())}를 쓰고 있어요.` : ''} 방문 기록과 사이트 데이터를 지우면 함께 지워지니 원본은 따로 보관해 주세요.` }),
       lost > 0 && h('p', { className: 'warn', textContent: `${lost}곡은 이 기기에 보관되어 있지 않아요. 같은 파일을 한 번만 다시 고르면 계속 들을 수 있어요.` }),
       h('div', { className: 'acts' }, h('button', { className: 'btn', type: 'button', textContent: '파일 고르기', onclick: () => P.chooseFiles(!ts.length) }), h('span', { className: 'sp' }), ts.length > lost && [shuffleBtn(), h('button', { className: 'big', type: 'button', 'aria-label': '모두 재생', onclick: () => P.playAll(ts.filter((t) => hasFile(t.id)), '내 파일') }, ic('play'))]),
       ts.length ? rows(ts, '내 파일', (t) => ({ extra: () => [item('trash', '기기에서 지우기', async () => { await forgetFile(t.id); render(); })] })) : empty('아직 추가한 파일이 없어요. 위의 파일 고르기를 눌러 주세요.')];
@@ -593,7 +595,7 @@ export const VIEWS = {
     const tail = (t, i) => h('div', { className: 'tail' }, t.by && avatar(t.by), i === S.index && S.queue.length > 1 && ib('next', '다음 곡으로 넘기기', () => P.step(1)), ib('trash', `${t.title} 빼기`, () => P.removeAt(i)), grip(t, i));
     const mixed = showBadges(S.queue);
     const list = h('div', { id: 'qlist' }, S.queue.map((t, i) => {
-      const el = row(t, () => (i === S.index ? P.toggle() : P.jump(i)), { sub: t.by ? `${t.by.name}님이 추가 · ${t.artist}` : t.artist, tail: tail(t, i), mixed });
+      const el = row(t, () => (i === S.index ? P.toggle() : P.jump(i)), { sub: t.by ? `${t.by.name}님${t.source === 'shared' ? '의 파일' : '이 추가'} · ${t.artist}` : t.artist, tail: tail(t, i), mixed });
       el.dataset.i = i; el.classList.toggle('on', i === S.index);
       return el;
     }));
@@ -602,7 +604,7 @@ export const VIEWS = {
       R.room && [h('p', { className: 'meta' }, '방 코드 ', h('span', { className: 'code', textContent: R.room.code }), h('span', { className: `status ${R.status}`, role: 'status', textContent: st })),
         h('div', { className: 'people' }, (R.state?.members || []).map(avatar), h('span', { className: 'sp' }), R.status === 'lost' && chip('다시 연결', () => R.room.retry(), { icon: 'refresh' }), chip('초대', P.invite, { icon: 'plus' }), chip('나가기', () => P.leaveRoom(), { cls: 'bad' }))],
       S.queue.length ? list : empty(R.room ? '첫 곡을 담아 보세요. 검색이나 믹스에서 고르면 모두에게 재생돼요.' : '재생 중인 곡이 없어요.', toSearch(), toDaily()),
-      h('div', { className: 'tiles' }, tile('shuffle', R.room ? '섞기' : '셔플', P.flipShuffle, R.room ? undefined : S.shuffle), tile(mode === 'one' ? 'one' : 'repeat', { off: '반복', all: '전체 반복', one: '한 곡 반복' }[mode], () => { P.flipRepeat(); if (!R.room) render(); }, mode !== 'off'), tile('plus', '곡 추가', () => go('#/search'))),
+      h('div', { className: 'tiles' }, tile('shuffle', R.room ? '섞기' : '셔플', P.flipShuffle, R.room ? undefined : S.shuffle), tile(mode === 'one' ? 'one' : 'repeat', { off: '반복', all: '전체 반복', one: '한 곡 반복' }[mode], () => { P.flipRepeat(); if (!R.room) render(); }, mode !== 'off'), tile('plus', '곡 추가', () => (R.room ? sheet('방에 곡 추가', item('search', '검색해서 추가', () => go('#/search')), item('library', '보관한 내 파일에서 고르기', () => go('#/files')), item('file', '휴대폰에서 새 파일 고르기', () => P.chooseFiles())) : (() => go('#/search'))()))),
       !R.room && h('p', {}, chip('이 목록으로 같이 듣기', P.askHost, { icon: 'people' }))];
   },
 };

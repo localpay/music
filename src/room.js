@@ -1,5 +1,6 @@
 // 같이 듣기 방 하나 = Durable Object 하나. 규칙(apply)과 연결 관리(Room)를 나눠 둠
 import { cleanTrack, str } from '../public/track.js';
+import { chunks, chunkSize, deviceId, ownerOf, unpack } from '../public/share-files.js';
 export { cleanTrack };
 
 export const CODE = /^[2-9A-HJ-NP-Z]{6}$/;
@@ -7,18 +8,20 @@ const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((n) => ALPHABET[n % 32]).join('');
 
 const MAX_TRACKS = 100, MAX_MEMBERS = 20, DAY = 864e5;
+const HOLD = 25000, CACHE = 32 * 1024 * 1024; // 모두 받을 때까지 기다리는 시간, 메모리에 잠깐 두는 조각의 합
 export const emptyRoom = (code, name) => ({ code, name: str(name, 24).trim() || '함께 듣는 방', repeat: 'off', queue: [], cur: null, playing: false, pos: 0, at: 0, seq: 0, n: 0 });
 export const livePos = (r, now) => (r.playing ? r.pos + (now - r.at) / 1000 : r.pos);
 
 // 방 상태를 바꾸는 규칙. 바뀐 것이 있으면 true
-export function apply(r, m, by, now) {
+export function apply(r, m, { dev = '', ...by } = {}, now) {
   const idx = r.queue.findIndex((q) => q.key === r.cur);
   const set = (cur, playing, pos) => { Object.assign(r, { cur, playing, pos, at: now }); r.seq += 1; };
   const go = (i) => { const q = r.queue[i]; if (q) set(q.key, true, 0); else set(r.cur, false, 0); };
   const find = () => r.queue.findIndex((q) => q.key === m.key);
   switch (m.t) {
     case 'add': {
-      const items = (Array.isArray(m.tracks) ? m.tracks : []).slice(0, MAX_TRACKS).map((t) => cleanTrack(t)).filter(Boolean)
+      const items = (Array.isArray(m.tracks) ? m.tracks : []).slice(0, MAX_TRACKS).map((t) => cleanTrack(t, { allowShared: true }))
+        .filter((t) => t && (t.source !== 'shared' || (dev && ownerOf(t.id) === dev))) // 파일은 주인만 담을 수 있음
         .slice(0, MAX_TRACKS - r.queue.length).map((track) => ({ key: `k${++r.n}`, track, by }));
       if (!items.length) return false;
       const finished = !r.playing && idx === r.queue.length - 1;
@@ -72,8 +75,8 @@ export function apply(r, m, by, now) {
 }
 
 // 연결마다 한꺼번에 20번, 이후 초당 4번까지. 계속 넘기면 연결을 끊음
-export function takeToken(b, now) {
-  b.tokens = Math.min(20, b.tokens + ((now - b.at) / 1000) * 4); b.at = now;
+export function takeToken(b, now, cap = 20, rate = 4) {
+  b.tokens = Math.min(cap, b.tokens + ((now - b.at) / 1000) * rate); b.at = now;
   if (b.tokens < 1) { b.over += 1; return b.over > 60 ? 'kick' : 'drop'; }
   b.tokens -= 1; b.over = Math.max(0, b.over - 1);
   return 'ok';
@@ -83,7 +86,11 @@ export class Room {
   constructor(ctx) {
     this.ctx = ctx;
     this.buckets = new WeakMap();
-    ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room'); });
+    this.fileBuckets = new WeakMap();
+    this.haves = new WeakMap(); // 연결 → 받은 파일 번호
+    this.asking = new Map(); // "번호:순서" → { to, at }
+    this.cache = new Map(); this.cached = 0; // 늦게 요청한 사람을 위해 메모리에만 잠깐 둠. 저장소에는 쓰지 않음
+    ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room'); if (this.r?.wait) this.hold(this.r.wait, 5000); });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
@@ -122,7 +129,78 @@ export class Room {
     for (const w of this.ctx.getWebSockets()) if (w !== who && w.deserializeAttachment()) try { w.send(msg); } catch { /* 끊긴 연결 */ }
   }
 
+  /* ---------- 파일 함께 듣기 ---------- */
+  sockets() { return this.ctx.getWebSockets().filter((w) => w.deserializeAttachment()); }
+  owner(id) { return this.sockets().find((w) => w.deserializeAttachment().dev === ownerOf(id)); }
+  sharedTrack(id) { return this.r.queue.find((q) => q.track.source === 'shared' && q.track.id === id)?.track; }
+  ready(id, except) { return this.sockets().every((w) => w === except || w.deserializeAttachment().dev === ownerOf(id) || this.haves.get(w)?.has(id)); }
+  tell(w, m) { try { w.send(typeof m === 'string' || m instanceof ArrayBuffer ? m : JSON.stringify(m)); } catch { /* 끊긴 연결 */ } }
+  hold(id, ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.release(id), ms); }
+  async release(id) {
+    clearTimeout(this.timer);
+    if (!this.r || this.r.wait !== id) return;
+    this.r.wait = null; Object.assign(this.r, { playing: true, pos: 0, at: Date.now() }); this.r.seq += 1;
+    await this.save(); this.broadcast();
+  }
+  // 새로 시작한 곡이 누군가의 파일이면 모두 받을 때까지 멈춰 두고, 주인이 없으면 다음 곡으로
+  settle(cur, seq, except) {
+    const r = this.r;
+    if (r.seq === seq) return;
+    r.wait = null; clearTimeout(this.timer);
+    for (let i = 0; i <= r.queue.length; i += 1) {
+      const t = r.queue.find((q) => q.key === r.cur)?.track;
+      if (!t || t.source !== 'shared' || !r.playing || r.cur === cur || this.ready(t.id, except)) return;
+      const w = this.owner(t.id);
+      if (w && w !== except) { r.playing = false; r.wait = t.id; this.hold(t.id, HOLD); return; }
+      for (const s of this.sockets()) if (s !== except) this.tell(s, { t: 'event', kind: 'skip', name: t.title });
+      if (i === r.queue.length) { r.playing = false; r.seq += 1; return; }
+      apply(r, { t: 'step', d: 1, key: r.cur }, {}, Date.now());
+    }
+  }
+  async fileMessage(ws, m) {
+    const me = ws.deserializeAttachment(), id = String(m.id), t = me && this.sharedTrack(id);
+    if (!t) return;
+    if (m.t === 'have') {
+      if (!this.haves.has(ws)) this.haves.set(ws, new Set());
+      this.haves.get(ws).add(id);
+      if (this.r.wait === id && this.ready(id)) await this.release(id);
+    } else if (m.t === 'gone') { // 주인 기기에 파일이 없음
+      if (me.dev !== ownerOf(id)) return;
+      const { cur, seq } = this.r;
+      for (const q of this.r.queue.filter((x) => x.track.id === id)) apply(this.r, { t: 'remove', key: q.key }, {}, Date.now());
+      this.settle(cur, seq); await this.save(); this.broadcast();
+    } else {
+      const n = Math.trunc(m.n), key = `${id}:${n}`;
+      if (!(n >= 0 && n < chunks(t.size))) return;
+      const hit = this.cache.get(key);
+      if (hit) { this.cache.delete(key); this.cache.set(key, hit); return this.tell(ws, hit); }
+      const w = this.owner(id);
+      if (!w) return this.tell(ws, { t: 'nofile', id });
+      const a = this.asking.get(key), now = Date.now();
+      if (a && now - a.at < 6000) { a.to.add(ws); return; } // 여러 명이 요청해도 주인은 한 번만 보냄
+      this.asking.set(key, { to: new Set([...(a?.to || []), ws]), at: now });
+      this.tell(w, { t: 'get', id, n });
+    }
+  }
+  chunk(ws, buf) {
+    const c = unpack(buf), key = c && `${c.id}:${c.n}`, a = this.asking.get(key), t = c && this.sharedTrack(c.id);
+    if (!a || !t || ws.deserializeAttachment()?.dev !== ownerOf(c.id) || c.size !== chunkSize(t.size, c.n)) return;
+    this.asking.delete(key);
+    for (const w of a.to) this.tell(w, buf);
+    this.cache.set(key, buf); this.cached += buf.byteLength;
+    for (const [k, v] of this.cache) { if (this.cached <= CACHE) break; this.cache.delete(k); this.cached -= v.byteLength; }
+  }
+
   async webSocketMessage(ws, raw) {
+    if (this.r && (raw instanceof ArrayBuffer || /^\{"t":"(?:get|have|gone)"/.test(raw))) {
+      let f = this.fileBuckets.get(ws);
+      if (!f) this.fileBuckets.set(ws, f = { tokens: 80, at: Date.now(), over: 0 });
+      if (takeToken(f, Date.now(), 80, 24) !== 'ok') return;
+      if (typeof raw !== 'string') return this.chunk(ws, raw);
+      if (raw.length > 200) return;
+      let m; try { m = JSON.parse(raw); } catch { return; }
+      return this.fileMessage(ws, m);
+    }
     if (typeof raw !== 'string' || raw.length > 100000 || !this.r) return;
     let b = this.buckets.get(ws);
     if (!b) this.buckets.set(ws, b = { tokens: 20, at: Date.now(), over: 0 });
@@ -132,14 +210,17 @@ export class Room {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (m?.t === 'hello') {
-      const old = ws.deserializeAttachment();
-      ws.serializeAttachment({ id: old?.id || crypto.randomUUID(), name: str(m.name, 12).trim() || '손님', color: Math.abs(Math.trunc(m.color) || 0) % 8 });
+      const old = ws.deserializeAttachment(), secret = str(m.key, 64), dev = secret.length >= 32 ? await deviceId(secret) : '';
+      ws.serializeAttachment({ id: old?.id || crypto.randomUUID(), name: str(m.name, 12).trim() || '손님', color: Math.abs(Math.trunc(m.color) || 0) % 8, dev });
       this.broadcast();
       if (!old) this.event('join', ws);
       return;
     }
     const me = ws.deserializeAttachment();
-    if (!me || !m || !apply(this.r, m, { name: me.name, color: me.color }, Date.now())) return;
+    const { cur, seq } = this.r;
+    if (!me || !m || !apply(this.r, m, { name: me.name, color: me.color, dev: me.dev }, Date.now())) return;
+    this.settle(cur, seq);
+    if (!this.r.queue.some((q) => q.track.source === 'shared')) { this.cache.clear(); this.cached = 0; }
     await this.save();
     this.broadcast();
   }
@@ -153,7 +234,14 @@ export class Room {
   async left(ws) {
     if (!this.r) return;
     this.event('leave', ws);
+    const wait = this.r.wait;
+    if (wait && this.sockets().some((w) => w !== ws)) { // 기다리던 사람이 나감
+      if (this.ready(wait, ws)) { this.haves.delete(ws); Object.assign(this.r, { wait: null, playing: true, pos: 0, at: Date.now() }); clearTimeout(this.timer); this.r.seq += 1; }
+      else if (ws.deserializeAttachment()?.dev === ownerOf(wait)) { this.r.playing = true; const { seq } = this.r; this.r.seq += 1; this.settle(null, seq, ws); }
+      await this.save();
+    }
     if (this.broadcast(ws)) return;
+    this.r.wait = null; clearTimeout(this.timer); this.cache.clear(); this.cached = 0; this.asking.clear();
     const now = Date.now(); // 모두 나가면 멈추고 하루 뒤 정리
     Object.assign(this.r, { pos: livePos(this.r, now), playing: false, at: now });
     await this.save();

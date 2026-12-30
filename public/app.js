@@ -55,7 +55,7 @@ function findAlternatives(t, retry = false) {
 }
 const altText = (r) => !r ? '허가된 대체 음원 자동 탐색 중…' : r.insufficient ? '곡 정보가 부족해 동일곡을 대조할 수 없어요.' : r.matches.length ? '동일곡 후보 ' + r.matches.length + '개 · 라이선스 표시 확인' : r.failed ? '일부 소스 응답 없음 · 확인된 후보가 없어요.' : '조건이 일치하는 허가된 대체 음원이 없어요.';
 function paintAlternatives(t) {
-  const box=$('alt-box'),yt=t?.source==='youtube',visible=!!t&&!isSpoken(t)&&!t.live;
+  const box=$('alt-box'),yt=t?.source==='youtube',visible=!!t&&!isSpoken(t)&&!t.live&&t.source!=='shared';
   box.hidden=!visible;
   if(!visible){altKey='';altResult=null;altPending=false;return;}
   $('radio-open').hidden=!P.canRadio(t);$('radio-open').onclick=()=>P.startRadio(current());
@@ -267,7 +267,7 @@ function paint() {
   $('background-status').textContent=yt?(P.lockApplies()?'잠금 모드 · 재생 경로를 선택해 주세요':P.autoBackgroundApplies()?'자동 전환 대기 · '+(P.approvedBackgroundCandidate()?'예약한 오디오':'다음 오디오 곡'):'YouTube · 웨이브룸에서는 화면을 켜고 듣기'):engine.isCast()?'스피커 연결 · 화면을 잠가도 현재 곡 재생':isDirectAudio(t)?(P.mediaSessionSupported()?'화면 잠금 재생 · 잠금화면에서 조작':'화면 잠금 재생 · 잠금화면 조작은 브라우저에 따라 다름'):'';
   paintArt(t, open);
   $('mini-title').textContent = $('now-title').textContent = t.title;
-  $('mini-artist').textContent = P.cast.status().ending ? '휴대폰으로 가져오는 중…' : P.cast.status().connected ? P.cast.status().name+' · Cast 버튼으로 폰 재생' : S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name;
+  $('mini-artist').textContent = P.cast.status().ending ? '휴대폰으로 가져오는 중…' : P.cast.status().connected ? P.cast.status().name+' · Cast 버튼으로 폰 재생' : P.fileNote(t) || (S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name);
   const a = $('now-artist');
   a.textContent = [t.artist, t.link && `${SOURCES[t.source].site}에서 보기`].filter(Boolean).join(' · ');
   if (t.link) a.href = t.link; else a.removeAttribute('href');
@@ -277,7 +277,7 @@ function paint() {
   lic.textContent = t.license || '';
   if (t.licenseUrl) lic.href = t.licenseUrl; else lic.removeAttribute('href');
   $('now-from').textContent = R.room ? '같이 듣는 중' : pod ? (t.source === 'book' ? '오디오북 재생' : '팟캐스트에서 재생') : '재생 중';
-  $('now-ctx').textContent = R.room ? S.ctx : pod ? t.artist : S.ctx || '재생목록';
+  $('now-ctx').textContent = R.room ? P.fileNote(t) || S.ctx : pod ? t.artist : S.ctx || '재생목록';
   for (const id of ['now-like', 'mini-like']) $(id).setAttribute('aria-pressed', P.liked(t));
   for (const id of ['t-room', 'mini-room']) $(id).setAttribute('aria-pressed', Boolean(R.room));
   $('t-sleep').setAttribute('aria-pressed', P.sleeping());
@@ -701,7 +701,7 @@ $('now-like').onclick = $('mini-like').onclick = () => P.like(current());
 $('credit-more').onclick = () => creditSheet(current());
 $('t-room').onclick = $('mini-room').onclick = P.askHost;
 $('t-sleep').onclick = sleepMenu;
-$('t-share').onclick = () => { const t = current(); if (R.room) P.invite(); else if (t.link) share(t.title, t.link); else note('내 파일은 링크로 공유할 수 없어요.'); };
+$('t-share').onclick = () => { const t = current(); if (R.room) P.invite(); else if (t.link) share(t.title, t.link); else P.shareFile(t); };
 $('t-queue').onclick = () => go('#/queue');
 $('t-mute').onclick = P.mute;
 $('volume').oninput = (e) => P.setVolume(Number(e.target.value));

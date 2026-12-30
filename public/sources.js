@@ -1,6 +1,7 @@
 // 음원 소스 한 곳 정리: 우선순위, 출처 배지, 어떤 재생기를 쓰는지, 오류 안내 문구
 // adFree: 재생할 때 광고가 끼지 않는 소스. 곡에 "광고 없음"을 적는 것은 라이선스 표시가 있을 때만 (badgeOf)
 export const SOURCES = {
+  shared: { rank: 1.5, name: '함께 듣는 파일', badge: '방에서 함께 듣는 파일', adFree: true, player: 'audio', site: '' },
   local: { rank: 1, name: '내 파일', badge: '내 파일', adFree: true, player: 'audio', site: '' },
   audius: { rank: 2, name: 'Audius', badge: '광고 없음 · Audius', adFree: true, player: 'audio', site: 'Audius' },
   jamendo: { rank: 3, name: 'Jamendo', badge: '광고 없음 · Jamendo', adFree: true, player: 'audio', site: 'Jamendo' },

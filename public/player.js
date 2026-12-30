@@ -4,6 +4,7 @@ import { api, refreshTracks, setUse } from './data.js';
 import { allowedFor } from './license.js';
 import { createEngine } from './engine.js';
 import { bookIdOf } from './books.js';
+import { createReceiver, deviceId, localIdOf, setDevice, sharedBlob, toShared } from './share-files.js';
 import { RADIO_CTX } from './radio.js';
 import { isYouTubeMusicTrack, youtubeMusicPosition, youtubeMusicUrl } from './youtube-music.js';
 import { createMediaControls, isPageHidden, nextBackgroundIndex, isDirectAudio } from './background.js';
@@ -14,7 +15,7 @@ import { createCastSender } from './cast-sender.js';
 import { castDescriptor, CAST_UNSUPPORTED, disconnectPlan, nextCastIndex } from './cast-policy.js';
 import { receiverInfo, validFavorite, sameReceiver } from './voice.js';
 import { castControls, castTrackStatus } from './cast-ui.js';
-import { ACCEPT, addFiles, hasFile, matchLocal, restoreFiles } from './local-files.js';
+import { ACCEPT, localTracks, addFiles, hasFile, matchLocal, restoreFiles } from './local-files.js';
 import { connectRoom, driftAction } from './room-client.js';
 import { isSpoken, SOURCES, dedupe, errorText, uid } from './sources.js';
 import { migrate, newId, store } from './storage.js';
@@ -418,6 +419,7 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
     S.want = false; notify();
     return repick();
   }
+  if (t.source === 'shared' && !sharedBlob(t.id)) { engine.stop(); S.waiting = true; files?.want(t); hooks.paint(); return; }
   if (!exactPosition && !pos && isSpoken(t) && !R.room) pos = S.podPos[t.id] || 0;
   if (isSpoken(t) && !exactPosition && t.duration > 60 && pos > t.duration - 5) pos = 0; // 끝까지 들은 회차는 처음부터
   // Keep the native media session registered across direct-audio track changes.
@@ -429,7 +431,7 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
   checkpoint(true);syncMedia(true);hooks.paint();
 }
 function remember(t) {
-  if (!t || (S.history[0] && uid(S.history[0]) === uid(t))) return;
+  if (!t || t.source === 'shared' || (S.history[0] && uid(S.history[0]) === uid(t))) return;
   S.history = dedupe([slim(t), ...S.history]).slice(0, 100);
   keep('history');
 }
@@ -445,7 +447,7 @@ export async function takeFiles(fs, play = true) {
   if (!added.length) return;
   const i = added.findIndex((t) => t.id === current()?.id);
   if (!R.room && current()?.source === 'local' && !engine.loaded() && i >= 0) start(savedPos()); // 다시 고른 파일이면 그 곡부터
-  else if (play && !R.room) playList(added, 0, '내 파일');
+  else if (play) { if (R.room) roomAdd(added); else playList(added, 0, '내 파일'); }
   notify(); hooks.render();
 }
 const repick = () => sheet('파일을 다시 골라 주세요', h('p', { textContent: '이 기기에 보관되지 않은 파일이에요. 같은 파일을 고르면 보관하고 이어서 들을 수 있어요.' }), item('file', '파일 고르기', () => chooseFiles(false)));
@@ -466,10 +468,32 @@ function waitForCastReturn(){
   if(!castLeaving&&!cast.status().ending)return false;
   note('휴대폰으로 가져오는 중이에요. 전환 후 곡을 선택해 주세요.');return true;
 }
-const shareable = (ts) => { const ok = ts.filter((t) => t.source !== 'local' && !t.live); if (ok.length < ts.length) note(ts.some((t) => t.live) ? '라이브 라디오와 내 파일은 같이 듣기 방에 담을 수 없어요.' : '내 파일은 기기 밖으로 나가지 않아서 방에 담을 수 없어요.', true); return ok; };
-function roomAdd(tracks, next = false) {
-  const ok = shareable(tracks).slice(0, 50).map(slim);
-  if (ok.length && R.room.send({ t: 'add', tracks: ok, next }) && ok.length === tracks.length) note(ok.length === 1 ? `방에 담았어요: ${ok[0].title}` : `${ok.length}곡을 방에 담았어요.`);
+// 방에 담기 전에: 라이브는 빼고, 내 파일은 동의를 받은 뒤 방에서 들을 수 있는 형태로 바꿈
+let agreed = false;
+const agree = () => agreed || new Promise((done) => {
+  const dlg = $('dlg'), end = (yes) => { dlg.removeEventListener('close', closed); done(yes); };
+  // 바로 앞에 닫힌 창의 신호가 늦게 올 수 있어, 이 창이 정말 닫혔을 때만 취소로 봄
+  const closed = () => setTimeout(() => { if (!dlg.open || !yes.isConnected) end(false); }, 60);
+  const yes = item('people', '방에서 함께 듣기', () => { agreed = true; end(true); });
+  sheet('내 파일을 방 사람들과 함께 들을까요?',
+    h('p', { textContent: '파일이 인터넷을 거쳐 방에 있는 사람들에게 전달돼요. 서버에는 저장하지 않고, 받은 사람도 방에 있는 동안만 들을 수 있어요.' }),
+    h('p', { textContent: '직접 녹음했거나 함께 들어도 된다고 허락받은 파일만 담아 주세요. 내가 방에 있어야 다른 사람이 들을 수 있어요.' }), yes);
+  dlg.addEventListener('close', closed);
+});
+async function forRoom(tracks) {
+  let ts = tracks.filter((t) => !t.live && t.source !== 'shared');
+  if (ts.length < tracks.length) note('라이브 라디오는 같이 듣기 방에 담을 수 없어요.', true);
+  if (ts.some((t) => t.source === 'local')) {
+    const yes = await agree(), id = await device;
+    const made = ts.map((t) => (t.source !== 'local' ? t : yes ? toShared(t, id) : null));
+    if (yes && made.some((t) => !t)) note('40MB가 넘거나 이 기기에 없는 파일은 방에 담을 수 없어요.', true);
+    ts = made.filter(Boolean);
+  }
+  return ts.map(slim);
+}
+async function roomAdd(tracks, next = false) {
+  const room = R.room, ok = await forRoom(tracks.slice(0, 50));
+  if (ok.length && R.room === room && room.send({ t: 'add', tracks: ok, next }) && ok.length === tracks.length) note(ok.length === 1 ? `방에 담았어요: ${ok[0].title}` : `${ok.length}곡을 방에 담았어요.`);
 }
 export function selectCastHandoff(t,position){
   if(R.room||cast.status().connected||waitForCastReturn()||!canSendTrack(t))return false;
@@ -634,6 +658,7 @@ export function setSleep(min) {
 export const liked = (t) => S.likes.some((l) => uid(l) === uid(t));
 export function like(t) {
   if (!t) return;
+  if (t.source === 'shared') { const mine = localTracks().find((x) => x.id === localIdOf(t.id)); if (!mine) return note('다른 사람의 파일은 방에서만 들을 수 있어요.', true); t = mine; }
   const had = liked(t);
   S.likes = had ? S.likes.filter((l) => uid(l) !== uid(t)) : [slim(t), ...S.likes];
   keep('likes'); notify();
@@ -655,6 +680,24 @@ export const R = { room: null, state: null, key: null, status: 'off' };
 let seq = -1, base = null, lastPos = 0, lastFix = 0;
 const expected = () => base.pos + (base.playing ? (performance.now() - base.at) / 1000 : 0);
 
+// 파일 전달. 비밀값은 이 기기에만 두고 방에는 거기서 만든 번호로 표시됨
+let files = null;
+const secret = store.get('device', null) || (() => { const k = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''); store.set('device', k); return k; })();
+const device = deviceId(secret).then((id) => { setDevice(id); return id; });
+let painted = 0;
+const openFiles = (room) => createReceiver({
+  send: (m) => room.send(m), sendRaw: (b) => room.sendRaw(b),
+  onProgress() { if (performance.now() - painted > 300) { painted = performance.now(); hooks.paint(); } },
+  onReady(id) { room.send({ t: 'have', id }); if (R.room === room && current()?.id === id && !engine.loaded()) start(expected(), base.playing); hooks.paint(); },
+  onFail(id) { if (current()?.id === id) { S.waiting = false; note('파일을 받지 못했어요. 인터넷 연결을 확인하고 다시 재생해 주세요.', true); notify(); } },
+});
+// 재생 막대에 보여 줄 파일 상태
+export function fileNote(t) {
+  if (!R.room || t?.source !== 'shared') return '';
+  const p = files?.progress(t.id);
+  if (p != null) return `파일 받는 중 ${p}%`;
+  return R.state?.wait === t.id ? '모두 받으면 함께 시작해요' : '';
+}
 function applyRoom(r, delay) {
   const first = !R.state;
   R.state = r;
@@ -672,7 +715,12 @@ function applyRoom(r, delay) {
     if (r.playing && !S.playing) engine.play();
     if (!r.playing && S.playing) engine.pause();
   }
+  if (r.wait && r.seq !== seq && sharedBlob(r.wait)) R.room.send({ t: 'have', id: r.wait });
   seq = r.seq;
+  // 지금 곡과 다음 두 곡까지 미리 받음
+  const soon = S.queue.slice(Math.max(0, S.index), Math.max(0, S.index) + 3).filter((t) => t.source === 'shared');
+  files?.keepOnly(new Set([...soon, ...S.queue.slice(Math.max(0, S.index - 1), S.index)].map((t) => t.id)));
+  soon.forEach((t) => files?.want(t));
   notify();
   if (first || (hooks.route().name === 'queue' && !hooks.dragging)) hooks.render();
 }
@@ -696,9 +744,11 @@ export function enterRoom(code) {
   engine.stop(); engine.setRate(1);
   R.status = 'retry';
   store.set('lastRoom', { code, at: Date.now() });
-  R.room = connectRoom(code, S.me, {
+  R.room = connectRoom(code, { ...S.me, key: secret }, {
+    onFile(m) { if (m.t === 'get') files?.give(m); else if (current()?.id === m.id && !sharedBlob(m.id)) note('파일 주인이 방에 없어 받을 수 없어요.', true); },
+    onChunk: (b) => files?.chunk(b),
     onState: applyRoom,
-    onEvent(m) { note(`${m.name}님이 ${m.kind === 'join' ? '들어왔어요' : '나갔어요'}.`); },
+    onEvent(m) { note(m.kind === 'skip' ? `파일 주인이 방에 없어 "${m.name}"을 건너뛰었어요.` : `${m.name}님이 ${m.kind === 'join' ? '들어왔어요' : '나갔어요'}.`); },
     onStatus(s) {
       if (R.status === s) return;
       R.status = s;
@@ -707,29 +757,41 @@ export function enterRoom(code) {
       if (hooks.route().name === 'queue') hooks.render();
     },
   });
+  files = openFiles(R.room);
   hooks.go('#/queue');
 }
 export function leaveRoom(silent) {
   if (!R.room) return;
   R.room.close();
   Object.assign(R, { room: null, state: null, key: null, status: 'off' }); seq = -1; base = null;
-  S.queue = S.queue.map(({ key, by, ...t }) => t); S.ctx = '';
+  // 내가 담은 파일은 내 파일로 되돌리고, 다른 사람의 파일은 목록에서 뺌
+  const cur = current(), mine = (t) => localTracks().find((x) => x.id === localIdOf(t.id));
+  if (cur?.source === 'shared') { engine.stop(); S.want = S.playing = S.waiting = false; }
+  const kept = S.queue.map((t) => [t, t.source === 'shared' ? mine(t) : t]).filter(([, t]) => t);
+  S.index = kept.findIndex(([t]) => t === cur); if (S.index < 0 && kept.length) S.index = 0;
+  S.queue = kept.map(([, { key, by, ...t }]) => t); S.ctx = '';
+  files?.close(); files = null;
   engine.setRate(S.rate);
   if (!silent) { store.set('lastRoom', null); note('방에서 나왔어요. 듣던 곡은 계속 들을 수 있어요.'); }
   notify(); hooks.render();
 }
-async function hostRoom(name) {
-  const carry = shareable(S.queue.slice(Math.max(0, S.index), Math.max(0, S.index) + 50)).map(slim);
+async function hostRoom(name, tracks) {
+  const carry = await forRoom(tracks || S.queue.slice(Math.max(0, S.index), Math.max(0, S.index) + 50));
+  if (tracks && !carry.length) return;
   try {
     const { code } = await api('/api/room', { method: 'POST', body: JSON.stringify({ name }) });
     enterRoom(code);
     if (carry.length) { const wait = setInterval(() => { if (R.state) { clearInterval(wait); R.room.send({ t: 'add', tracks: carry }); } }, 100); setTimeout(() => clearInterval(wait), 8000); }
+    if (tracks) sheet('방이 열렸어요', h('p', { textContent: '초대 링크를 받은 사람은 앱 설치 없이 바로 같이 들을 수 있어요.' }), item('share', '초대 링크 보내기', invite));
   } catch (e) { note(e.message, true); }
 }
 async function joinRoom(code) { try { await api(`/api/room/${code}`); enterRoom(code); } catch (e) { note(e.message, true); } }
 const nick = () => ({ label: '내 이름', max: 12, value: S.me?.name, ph: '친구에게 보일 이름' });
 const setMe = (name) => { S.me = { name, color: S.me?.color ?? Math.floor(Math.random() * 8) }; keep('me'); };
 export const askHost = () => (R.room ? hooks.go('#/queue') : ask('같이 듣기 시작', [nick(), { label: '방 이름', max: 24, value: '함께 듣는 방' }], '방 만들기', (n, room) => { setMe(n); hostRoom(room); }, '듣던 목록을 친구와 이어서 들어요. 모두가 곡을 담고 순서를 바꿀 수 있어요.'));
+// 내 파일을 다른 사람과 함께 듣기: 방이 있으면 담고, 없으면 방을 만들어 초대
+export const shareFile = (t) => (R.room ? roomAdd([t]).then(() => R.room && sheet('방에 초대하기', item('share', '초대 링크 보내기', invite)))
+  : ask('내 파일 같이 듣기', [nick(), { label: '방 이름', max: 24, value: '함께 듣는 방' }], '방 만들기', (n, room) => { setMe(n); hostRoom(room, [t]); }, `"${t.title}"을 함께 들을 방을 만들어요.`));
 export const askJoin = (code = '') => ask('코드로 참여', [{ label: '방 코드 6자리', max: 6, value: code, caps: true }, nick()], '참여하기', (c, n) => { setMe(n); joinRoom(c.toUpperCase()); });
 export const invite = () => share(`웨이브룸 "${R.state?.name || '같이 듣기'}" 방에서 같이 들어요`, `${location.origin}/?room=${R.room.code}`);
 export const lastRoom = () => { const l = store.get('lastRoom', null); return !R.room && l && Date.now() - l.at < 864e5 ? l.code : null; };

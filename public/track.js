@@ -23,8 +23,15 @@ function onHost(v, ok) {
 function secureStream(v) { try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password && u.href.length <= 1000 ? u.href : ''; } catch { return ''; } }
 export const audiusStream = (id) => `https://api.audius.co/v1/tracks/${encodeURIComponent(id)}/stream?app_name=sorichang`;
 
+// 같이 듣기 방 안에서만 쓰는 곡. 파일 주소 대신 주인 번호와 크기를 가짐
+function cleanShared(t) {
+  const size = Math.trunc(Number(t.size));
+  if (!/^[0-9a-f]{16}-[a-z0-9]{1,20}$/.test(t.id) || !(size > 0 && size <= 40 * 1024 * 1024) || !['mp3', 'm4a', 'ogg', 'wav'].includes(t.ext)) return null;
+  return { source: 'shared', id: t.id, title: str(t.title, 200) || '제목 없음', artist: str(t.artist, 100), art: '', link: '', duration: Math.max(0, Math.min(86400, Number(t.duration) || 0)), size, ext: t.ext };
+}
 // 내 파일(local)은 기기 밖에서 재생할 수 없으므로 allowLocal일 때만 통과
-export function cleanTrack(t, { allowLocal = false } = {}) {
+export function cleanTrack(t, { allowLocal = false, allowShared = false } = {}) {
+  if (t?.source === 'shared') return allowShared ? cleanShared(t) : null;
   if (!t || !Object.hasOwn(ID, t.source) || !ID[t.source].test(t.id) || (t.source === 'local' && !allowLocal)) return null;
   const strict = STREAM[t.source];
   const out = {

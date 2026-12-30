@@ -2,6 +2,7 @@
 //   load(track, 위치, 바로재생) play() pause() seek(초) position() duration() setVolume(0~100) stop()
 import { SOURCES, isSpoken } from './sources.js';
 import { fileOf } from './local-files.js';
+import { sharedBlob } from './share-files.js';
 import { isPageHidden } from './background.js';
 
 function createAudio(audio, on) {
@@ -53,7 +54,7 @@ function createAudio(audio, on) {
     load(t,pos,go){
       generation++;attempt++;intended=Boolean(go);stale=false;
       const old=blob;blob='';track=t;pending=pos>0?pos:null;
-      if(t.source==='local')blob=URL.createObjectURL(fileOf(t.id));
+      if(t.source==='local'||t.source==='shared')blob=URL.createObjectURL(t.source==='local'?fileOf(t.id):sharedBlob(t.id));
       // Preserve the original element and its media session across tracks.
       // src changes reset the media resource; don't pause before the next play.
       audio.preload='auto';

@@ -9,16 +9,19 @@ export function driftAction(drift, source) {
 }
 export const retryDelay = (tries) => Math.min(15000, 500 * 2 ** tries);
 
-export function connectRoom(code, me, { onState, onEvent, onStatus }) {
+export function connectRoom(code, me, { onState, onEvent, onStatus, onFile, onChunk }) {
   let ws, closed = false, tries = 0, timer, ping, sent = 0, rtt = 0;
   const beat = () => { if (ws.readyState === 1) { sent = performance.now(); ws.send('ping'); } };
   function open() {
     clearTimeout(timer);
     const s = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/room/${code}/ws`);
+    s.binaryType = 'arraybuffer';
     s.onopen = () => { tries = 0; onStatus('on'); s.send(JSON.stringify({ t: 'hello', ...me })); beat(); ping = setInterval(beat, 25000); };
     s.onmessage = (e) => {
       if (e.data === 'pong') { rtt = performance.now() - sent; return; }
+      if (typeof e.data !== 'string') { onChunk?.(e.data); return; }
       const m = JSON.parse(e.data);
+      if (m.t === 'get' || m.t === 'nofile') { onFile?.(m); return; }
       if (m.t === 'event') onEvent(m); else onState(m, Math.min(2000, rtt) / 2000);
     };
     s.onclose = (e) => {
@@ -37,6 +40,7 @@ export function connectRoom(code, me, { onState, onEvent, onStatus }) {
   return {
     code, retry: online,
     send(m) { if (ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } onStatus('retry'); return false; },
+    sendRaw(buf) { if (ws.readyState === 1) ws.send(buf); },
     close() { closed = true; clearTimeout(timer); clearInterval(ping); removeEventListener('online', online); ws.close(1000); },
   };
 }
