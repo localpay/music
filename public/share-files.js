@@ -44,7 +44,7 @@ export function createReceiver({ send, sendRaw, onReady, onProgress, onFail }) {
   const pump = (job) => { while (job.asked.size < 4 && job.next < job.total) ask(job, job.next++); };
   const timer = setInterval(() => {
     for (const job of jobs.values()) for (const [n, at] of job.asked) if (Date.now() - at > 7000) {
-      if ((job.retry += 1) > 40) { jobs.delete(job.id); onFail(job.id); break; }
+      if ((job.retry += 1) > 14) { jobs.delete(job.id); onFail(job.id); break; }
       ask(job, n);
     }
   }, 1500);

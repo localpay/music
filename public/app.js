@@ -269,7 +269,7 @@ function paint() {
   $('mini-title').textContent = $('now-title').textContent = t.title;
   $('mini-artist').textContent = P.cast.status().ending ? '휴대폰으로 가져오는 중…' : P.cast.status().connected ? P.cast.status().name+' · Cast 버튼으로 폰 재생' : P.fileNote(t) || (S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name);
   const a = $('now-artist');
-  a.textContent = [t.artist, t.link && `${SOURCES[t.source].site}에서 보기`].filter(Boolean).join(' · ');
+  a.textContent = [t.artist || (t.by && `${t.by.name}님${t.source === 'shared' ? '의 파일' : '이 추가'}`), t.link && `${SOURCES[t.source].site}에서 보기`].filter(Boolean).join(' · ');
   if (t.link) a.href = t.link; else a.removeAttribute('href');
   $('now-badge').textContent = badgeOf(t); $('now-badge').className = `badge ${unlabeled(t) ? 'plain' : t.source}`;
   $('credit-more').hidden = !SOURCES[t.source].site || pod || yt; $('credit-lic').hidden = !t.license;

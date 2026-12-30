@@ -72,7 +72,7 @@ const engineEvents = {
     if(!R.room && engine.isAudio() && t){spot={id:uid(t),pos:0};store.set('sessionPos',spot);}
     if (isSpoken(t)) { delete S.podPos[t.id]; keep('podPos'); }
     if (sleepEnd) { sleepEnd = false; S.want = false; note('취침 타이머로 재생을 멈췄어요.'); return notify(); }
-    if (R.room) { R.room.send({ t: 'step', d: 1, key: R.key, ended: true }); return; }
+    if (R.room) { roomNext(); return; }
     if (S.repeat === 'one') { if (engine.isCast()) start(0,true,true); else { S.want=true;engine.seek(0); engine.play(); } return; }
     if ((!S.shuffle || t?.source === 'book') && S.repeat === 'off' && S.index >= S.queue.length - 1) { S.want = false; return notify(); }
     step(1, true);
@@ -689,8 +689,8 @@ let painted = 0;
 const openFiles = (room) => createReceiver({
   send: (m) => room.send(m), sendRaw: (b) => room.sendRaw(b),
   onProgress() { if (performance.now() - painted > 300) { painted = performance.now(); hooks.paint(); } },
-  onReady(id) { room.send({ t: 'have', id }); if (R.room === room && current()?.id === id && !engine.loaded()) start(expected(), base.playing); hooks.paint(); },
-  onFail(id) { if (current()?.id === id) { S.waiting = false; note('파일을 받지 못했어요. 인터넷 연결을 확인하고 다시 재생해 주세요.', true); notify(); } },
+  onReady(id) { reported.add(id); room.send({ t: 'have', id }); if (R.room === room && current()?.id === id && !engine.loaded()) start(expected(), base.playing); hooks.paint(); },
+  onFail(id) { if (current()?.id === id) { S.waiting = false; note('파일을 받지 못했어요. 파일 주인의 휴대폰 화면이 꺼져 있을 수 있어요. 다음 곡으로 넘기거나 잠시 후 다시 재생해 주세요.', true); notify(); } },
 });
 // 재생 막대에 보여 줄 파일 상태
 export function fileNote(t) {
@@ -699,8 +699,23 @@ export function fileNote(t) {
   if (p != null) return `파일 받는 중 ${p}%`;
   return R.state?.wait === t.id ? '모두 받으면 함께 시작해요' : '';
 }
+// 곡이 끝나면 방의 답을 기다리지 않고 다음 곡을 바로 이어 틂. 소리가 끊기면 화면이 꺼진 휴대폰이 재생을 멈추기 때문
+let moved = null;
+const reported = new Set();
+function roomNext() {
+  const from = R.key, mode = R.state?.repeat || 'off', last = S.index >= S.queue.length - 1;
+  R.room.send({ t: 'step', d: 1, key: from, ended: true });
+  const i = mode === 'one' ? S.index : !last ? S.index + 1 : mode === 'all' ? 0 : -1, t = S.queue[i];
+  if (!t || (t.source === 'shared' && !sharedBlob(t.id))) return notify();
+  moved = { from, at: performance.now() }; S.index = i; R.key = t.key;
+  base = { pos: 0, playing: true, at: performance.now() };
+  start(0, true, true);
+}
 function applyRoom(r, delay) {
   const first = !R.state;
+  // 방금 다음 곡으로 넘어갔는데 아직 이전 곡이 적힌 소식이 오면 재생은 건드리지 않음
+  if (moved && r.cur === moved.from && r.cur !== R.key && performance.now() - moved.at < 5000) { R.state = r; return; }
+  if (r.cur !== moved?.from) moved = null;
   R.state = r;
   const noted = S.rooms.find((x) => x.code === r.code), pinned = Boolean(r.pinned);
   if (first || noted?.name !== r.name || noted?.pinned !== pinned) { S.rooms = rememberRoom(S.rooms, { code: r.code, name: r.name, pinned }); keep('rooms'); if (hooks.route().name === 'library') hooks.render(); }
@@ -708,6 +723,10 @@ function applyRoom(r, delay) {
   S.queue = r.queue.map((q) => ({ ...q.track, key: q.key, by: q.by }));
   S.index = r.queue.findIndex((q) => q.key === r.cur);
   S.ctx = r.name;
+  // 모두의 화면이 꺼져 있던 사이 곡이 끝났으면 끝난 자리를 재생하지 않고 다음 곡으로
+  const span = current()?.duration;
+  const alone = (r.members || []).length < 2, late = alone ? span + 3 : span * 1.1 + 30; // 길이 정보가 조금 틀린 파일을 자르지 않도록 여유를 둠
+  if (r.playing && span > 0 && r.pos > late && !(r.cur === R.key && S.playing)) { R.key = r.cur; R.room.send({ t: 'step', d: 1, key: r.cur, ended: true }); return notify(); }
   if (r.cur !== R.key) {
     R.key = r.cur;
     if (current()) start(base.pos, r.playing); else { S.want = S.playing = false; engine.stop(); }
@@ -723,7 +742,7 @@ function applyRoom(r, delay) {
   // 지금 곡과 다음 두 곡까지 미리 받음
   const soon = S.queue.slice(Math.max(0, S.index), Math.max(0, S.index) + 3).filter((t) => t.source === 'shared');
   files?.keepOnly(new Set([...soon, ...S.queue.slice(Math.max(0, S.index - 1), S.index)].map((t) => t.id)));
-  soon.forEach((t) => files?.want(t));
+  soon.forEach((t) => { if (!sharedBlob(t.id)) files?.want(t); else if (!localIdOf(t.id) && !reported.has(t.id)) { reported.add(t.id); R.room.send({ t: 'have', id: t.id }); } });
   notify();
   if (first || (hooks.route().name === 'queue' && !hooks.dragging)) hooks.render();
 }
@@ -756,6 +775,7 @@ export function enterRoom(code, { name = '', mine = false, pinned } = {}) {
     onStatus(s) {
       if (R.status === s) return;
       R.status = s;
+      if (s !== 'on') reported.clear();
       if (s === 'lost') note('방과 연결이 끊겼어요. 재생목록 화면에서 다시 연결해 주세요.', true);
       if (s === 'closed') { const { code: gone, name } = { code: R.room.code, name: R.state?.name }; leaveRoom(true); dropRoom(gone); note(`"${name || '방'}"이 없어졌어요.`); hooks.go('#/library'); return; }
       if (s === 'kicked') { leaveRoom(true); note('요청이 너무 많아 방에서 나왔어요. 잠시 후 다시 참여해 주세요.', true); }
@@ -768,7 +788,7 @@ export function enterRoom(code, { name = '', mine = false, pinned } = {}) {
 export function leaveRoom(silent) {
   if (!R.room) return;
   R.room.close();
-  Object.assign(R, { room: null, state: null, key: null, status: 'off' }); seq = -1; base = null;
+  Object.assign(R, { room: null, state: null, key: null, status: 'off' }); seq = -1; base = null; moved = null; reported.clear();
   // 내가 담은 파일은 내 파일로 되돌리고, 다른 사람의 파일은 목록에서 뺌
   const cur = current(), mine = (t) => localTracks().find((x) => x.id === localIdOf(t.id));
   if (cur?.source === 'shared') { engine.stop(); S.want = S.playing = S.waiting = false; }

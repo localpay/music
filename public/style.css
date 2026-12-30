@@ -402,3 +402,11 @@ body.ytmusic.choosing.has .setup .bar{bottom:calc(116px + var(--safe))}
 .rooms{margin-bottom:28px}
 
 .rooms .next{flex-wrap:wrap}
+
+/* 재생 화면 글줄 간격: 가수나 링크가 없어도 제목과 배지가 겹치지 않게 */
+.ttl h2{line-height:1.36;padding-bottom:2px}
+.ttl a:empty{display:none}
+.ttl h2+a:empty+#credit{margin-top:8px}
+#credit{row-gap:2px;line-height:1.5}
+#background-status{margin:14px 0 10px;line-height:1.6}
+.times{margin-top:4px}
