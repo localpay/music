@@ -13,7 +13,7 @@ import * as P from './player.js';
 import { bindPlaybackLifecycle, isPageHidden, isDirectAudio } from './background.js';
 import { isYouTubeMusicTrack, youtubeMusicUrl, youtubeMusicIntent, youtubeMusicSearch } from './youtube-music.js';
 import { R, S, current, engine, hooks, keep, seek, step } from './player.js';
-import { canStation, radioTracks, NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackMenu } from './views.js';
+import { canStation, radioTracks, NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackMenu, installSheet } from './views.js';
 
 const now = () => document.body.classList.contains('now');
 
@@ -107,7 +107,7 @@ hooks.alternatives=openAlternatives;
 $('alt-open').onclick=()=>{const t=current();if(!t)return;if(altResult?.matches?.length)showAlternatives(t,altResult);else openAlternatives(t,Boolean(altResult));};
 function paintCast(t) {
   const status=P.cast.status(), control=P.castControl(t);
-  const away=P.remote.active(), chromeRoute=!P.remote.supported&&control.action==='help'&&!R.room&&chromeFallback(browserDetails(),status,control.media);
+  const away=P.remote.active(), chromeRoute=(browserDetails().samsung||!P.remote.supported)&&control.action==='help'&&!R.room&&chromeFallback(browserDetails(),status,control.media);
   for(const id of ['mini-cast','t-cast']){
     const b=$(id);setIcon(b,'cast');b.disabled=false;b.dataset.castState=control.state;b.title=control.reason;
     b.setAttribute('aria-label',chromeRoute?'Chrome에서 현재 곡 Cast 연결 이어가기':control.action==='help'?'Cast 연결 상태 및 해결 방법: '+control.reason:control.reason);
@@ -351,6 +351,7 @@ function render() {
 function go(to, replace) { if (location.hash === to) render(); else if (replace) { history.replaceState(null, '', to); onRoute(); } else location.hash = to; }
 let wasOpen = false;
 function onRoute() {
+  if(location.hash==='#/install'){history.replaceState(null,'',location.pathname+'#/home');onRoute();return installSheet(browserDetails());}
   if(location.hash.startsWith(HANDOFF_PREFIX)){
     const ref=decodeCastHandoff(location.hash);
     // The fragment is never sent to the server; remove it immediately from URL/history.
@@ -416,18 +417,18 @@ function updateCastDiagnostic(){
   const status=P.cast.status(),changed=!intent?.tracks&&t!==current();
   const state=castControls(status,t,{use:S.use,room:!!R.room});
   mediaLine.textContent='현재 음원: '+(changed?'곡이 변경됐어요. 다시 확인해 주세요.':state.media.reason);
-  const inApp=P.remote.supported&&browser.android&&status.phase==='unsupported';
-  networkLine.textContent=inApp?'연결 방법: 이 앱의 기기 선택 창':'Google Cast: '+status.reason;
+  const inApp=!browser.samsung&&P.remote.supported&&browser.android&&status.phase==='unsupported';
+  networkLine.textContent=browser.samsung?'연결 방법: Chrome (삼성 인터넷은 Nest Mini를 찾지 못해요)':inApp?'연결 방법: 이 앱의 기기 선택 창':'Google Cast: '+status.reason;
   problem.textContent=status.requestError||'';
-  problem.hidden=!status.requestError;
-  primary.hidden=!state.canChoose||changed||!state.media.ok||Boolean(R.room);
+  problem.hidden=!status.requestError||browser.samsung;
+  primary.hidden=browser.samsung||!state.canChoose||changed||!state.media.ok||Boolean(R.room);
   primary.textContent=status.phase==='no-devices'?'Google Cast 기기 선택 다시 시도':'Google Cast 기기 선택';
   box.dataset.castState=state.state;
   const canTransfer=browser.android&&(t?.source!=='local'||!browser.chrome||browser.standalone)&&state.media.ok&&!changed&&!R.room&&!status.connected&&!status.ending;
   chromeLink.hidden=copyLink.hidden=chromeMessage.hidden=!canTransfer;
-  const preferred=chromeFallback(browser,status,state.media);
+  const preferred=browser.samsung||chromeFallback(browser,status,state.media);
   chromeLink.classList.toggle('alt',!preferred);
-  chromeMessage.textContent=inApp?'기기 선택 창이 안 열리거나 연결이 안 되면 Chrome으로 넘겨 들으세요. 이 앱의 재생은 멈춰요.':preferred?'Chrome에서 정상 연결되는 경우 이 브라우저 또는 설치 앱의 Cast 기능 차이일 수 있어요. 현재 곡과 위치를 Chrome으로 가져가세요. 원래 앱은 일시정지됩니다.':'Chrome 탭으로 현재 곡을 가져가면 원래 앱은 일시정지됩니다.';
+  chromeMessage.textContent=browser.samsung?'곡이 Chrome으로 넘어가요. Chrome에서 “Nest Mini에 연결”을 누르세요. 이 앱의 재생은 멈춰요.':inApp?'기기 선택 창이 안 열리거나 연결이 안 되면 Chrome으로 넘겨 들으세요. 이 앱의 재생은 멈춰요.':preferred?'Chrome에서 정상 연결되는 경우 이 브라우저 또는 설치 앱의 Cast 기능 차이일 수 있어요. 현재 곡과 위치를 Chrome으로 가져가세요. 원래 앱은 일시정지됩니다.':'Chrome 탭으로 현재 곡을 가져가면 원래 앱은 일시정지됩니다.';
   primary.classList.toggle('alt',preferred);
 }
 async function copyWaveRoomAddress(){
@@ -505,11 +506,12 @@ function castFileBox(t,intent,target){
     btn.disabled=true;
     P.prepareFileCast(t,p=>{line.textContent=`스피커로 보낼 준비 중 ${p}%`;}).then(()=>{if(!btn.isConnected||!$('dlg').open)return;if(P.cast.status().connected)$('dlg').close();else castDiagnostic({t,intent,target});},e=>{btn.disabled=false;line.textContent=e.message;});
   }});
+  if(browserDetails().samsung&&S.castFiles)queueMicrotask(()=>btn.click()); // 이미 동의했으면 바로 준비
   return h('div',{className:'cast-file'},btn,line);
 }
 // 설치한 앱이나 삼성 인터넷에서 바로 연결하는 단계
 function remoteBox(t,browser,status){
-  if(!P.remote.supported||!browser.android||!castTrackStatus(t,S.use).ok||t!==current()||R.room||status.connected||(status.phase==='ready'&&browser.chrome&&!browser.standalone))return null;
+  if(!P.remote.supported||!browser.android||browser.samsung||!castTrackStatus(t,S.use).ok||t!==current()||R.room||status.connected||(status.phase==='ready'&&browser.chrome&&!browser.standalone))return null;
   const line=h('p',{className:'cast-diag-line',role:'status',textContent:'스피커가 열 수 있는지 확인하는 중…'});
   const btn=h('button',{className:'btn',type:'button',disabled:true,textContent:'이 앱에서 스피커 선택',onclick:()=>{
     if(current()!==t)return castDiagnostic();
@@ -532,21 +534,22 @@ function castDiagnostic({t=current(),intent=null,target=null}={}){
     $('dlg').close();
     P.requestCastIntent({...intent,play:intent?.play??false,allowDiscovery:true}).then(ok=>{if(!ok&&P.cast.status().requestError&&!$('dlg').open)castDiagnostic({t,intent,target});});
   }});
-  const chromeLink=h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin)||'#',hidden:true,textContent:'Chrome에서 현재 곡 이어 듣기',onclick:e=>launchChromeHandoff(e,t,intent)});
+  const chromeLink=h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin)||'#',hidden:true,textContent:browser.samsung?'Chrome으로 보내서 듣기':'Chrome에서 현재 곡 이어 듣기',onclick:e=>launchChromeHandoff(e,t,intent)});
   const copyLink=h('button',{className:'btn alt',type:'button',hidden:true,textContent:'현재 곡 주소 복사',onclick:()=>copyCastHandoff(t,intent)});
   const chromeMessage=h('p',{className:'cast-diag-line',hidden:true});
   const box=h('div',{className:'cast-diagnostic'},h('div',{className:'cast-diag-card'},h('b',{textContent:'연결 상태 확인'}),h('p',{textContent:'브라우저: '+browser.name+mode}),h('p',{textContent:'선택한 곡: '+(t?.title||'없음')+' · '+source}),mediaLine,networkLine,intent?.expected&&h('p',{textContent:'요청한 스피커: '+intent.expected.name}),Boolean(R.room)&&h('p',{textContent:'같이 듣기 중에는 Cast를 연결할 수 없어요.'}),problem),
-    remoteBox(t,browser,status),primary,castFileBox(t,intent,target),chromeMessage,chromeLink,copyLink,
+    remoteBox(t,browser,status),primary,castFileBox(t,intent,target),chromeMessage,chromeLink,
+    browser.samsung&&h('div',{className:'cast-file'},h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin,'#/install')||'#',textContent:'Chrome용 앱으로 다시 설치하기'}),h('p',{className:'cast-diag-line',textContent:'Chrome으로 설치한 앱은 Chrome의 연결 기능을 그대로 써서, 매번 넘길 필요가 없어요.'})),
+    copyLink,
     h('button',{className:'btn alt',type:'button',textContent:'연결 상태 다시 확인',onclick:()=>{P.cast.refresh({retry:true});updateCastDiagnostic();}}),
     status.connected&&item('castOff','휴대폰에서 이어 듣기',P.stopCast),
-    browser.android&&!browser.chrome&&!castTrackStatus(t,S.use).ok&&chromeIntent(location.origin)&&h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin),textContent:'Google Chrome에서 열기'}),
+    browser.android&&!browser.chrome&&!browser.samsung&&!castTrackStatus(t,S.use).ok&&chromeIntent(location.origin)&&h('a',{className:'btn alt cast-diag-link',href:chromeIntent(location.origin),textContent:'Google Chrome에서 열기'}),
     h('button',{className:'btn alt',type:'button',textContent:'웨이브룸 주소 복사',onclick:copyWaveRoomAddress}),
     t&&!castTrackStatus(t,S.use).ok&&!canUpload(t)&&t.source!=='podcast'&&item('search','허가된 동일곡 후보 찾기',()=>openAlternatives(t,false,{castOnly:true,target})),
     t&&!castTrackStatus(t,S.use).ok&&!canUpload(t)&&item('search','전송 가능한 공개 오디오 찾기',()=>findCastAudio(t)),
     h('h3',{textContent:'Nest Mini 연결 방법'}),
     h('p',{textContent:'1. 휴대폰과 Nest Mini를 같은 Wi-Fi에 연결하고 Google Home 앱에서 스피커가 표시되는지 확인하세요.'}),
-    h('p',{textContent:browser.samsung||browser.webview||browser.standalone?'2. 위의 “이 앱에서 스피커 선택”을 누르세요. 기기 선택 창이 안 열리면 “Chrome에서 현재 곡 이어 듣기”를 누르세요.':'2. Cast를 지원하는 최신 Chrome에서 열고 기기 아이콘을 다시 누르세요.'}),
-    browser.standalone&&browser.samsung&&h('p',{textContent:'3. 이 앱은 삼성 인터넷으로 설치되어 있어요. 지우고 Chrome 메뉴의 “홈 화면에 추가”로 다시 설치하면 Chrome 방식으로 동작해요. 내 파일과 목록은 옮겨지지 않으니 원본을 먼저 확인하세요.'}),
+    h('p',{textContent:browser.samsung?'2. 위의 “Chrome으로 보내서 듣기”를 누르거나, Chrome용 앱으로 다시 설치하세요.':browser.webview||browser.standalone?'2. 위의 “이 앱에서 스피커 선택”을 누르세요. 기기 선택 창이 안 열리면 “Chrome에서 현재 곡 이어 듣기”를 누르세요.':'2. Cast를 지원하는 최신 Chrome에서 열고 기기 아이콘을 다시 누르세요.'}),
     h('h3',{textContent:'블루투스로 듣기'}),
     h('p',{textContent:'“헤이 구글, 블루투스 페어링”이라고 말한 뒤, 휴대폰 설정 → 블루투스에서 Nest Mini를 선택하세요. 연결되면 웨이브룸의 정상 재생 소리가 스피커에서 들려요.'}),
     h('a',{className:'cast-diag-link',href:'https://support.google.com/googlehome/answer/7381505?hl=ko',target:'_blank',rel:'noopener',textContent:'Google 공식 블루투스 연결 도움말'}),

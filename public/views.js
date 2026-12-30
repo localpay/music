@@ -203,6 +203,19 @@ const importFile = () => pickFiles('.json,application/json', false, async ([f]) 
 const fileName = (n) => `waveroom-${n.replace(/[^\p{L}\p{N}_-]+/gu, '-')}.json`;
 let installer = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; });
+// 삼성 인터넷 앱은 Nest Mini에 연결할 수 없어, Chrome으로 열어 다시 설치하게 안내(#/install)
+export function installSheet(browser) {
+  const line = h('p', { className: 'cast-diag-line', role: 'status', textContent: '버튼이 반응하지 않으면 Chrome 오른쪽 위 메뉴(⋮) → 홈 화면에 추가 → 설치를 누르세요.' });
+  sheet('Chrome용 웨이브룸 설치',
+    !browser.chrome ? h('p', { textContent: '지금 화면은 Chrome이 아니에요. Chrome에서 이 주소를 열어 주세요.' }) : browser.standalone ? h('p', { textContent: '이미 Chrome용 앱으로 열려 있어요.' }) : h('div', { className: 'cast-file' },
+      h('button', { className: 'btn', type: 'button', textContent: '앱 설치', onclick: () => {
+        if (!installer) { line.textContent = '설치 창을 바로 열 수 없어요. Chrome 오른쪽 위 메뉴(⋮) → 홈 화면에 추가 → 설치를 누르세요. 이미 설치했다면 홈 화면에서 여세요.'; return; }
+        installer.prompt(); installer = null;
+      } }), line),
+    h('p', { textContent: '설치한 뒤에는 삼성 인터넷으로 만든 예전 웨이브룸 아이콘을 지우세요. 이름이 같아 헷갈릴 수 있어요. 지우기 전에 내 파일의 원본이 휴대폰에 있는지 확인하세요.' }),
+    h('p', { textContent: '내 파일과 재생목록은 자동으로 옮겨지지 않아요. 새 앱의 내 파일에서 다시 골라 주세요.' }),
+    item('down', '닫기', () => {}));
+}
 export const helpSheet = () => sheet('도움말 · 화면 잠금 재생 / Google Cast',
   h('h3',{textContent:'화면을 끄고 계속 듣기'}),
   item('info','백그라운드 재생 진단 · 삼성 인터넷 설정',()=>hooks.backgroundHelp?.()),

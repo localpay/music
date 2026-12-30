@@ -53,7 +53,7 @@ export function chromeIntent(origin,fragment=''){
   try{
     const u=new URL(origin);
     if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
-    if(fragment&&(!/^#\/cast-handoff\/[A-Za-z0-9.%_!~*'()\-]+$/.test(fragment)||fragment.length>3800))return null;
+    if(fragment&&fragment!=='#/install'&&(!/^#\/cast-handoff\/[A-Za-z0-9.%_!~*'()\-]+$/.test(fragment)||fragment.length>3800))return null;
     return 'intent://'+u.hostname+'/'+fragment+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(u.origin+'/')+';end';
   }catch{return null;}
 }
