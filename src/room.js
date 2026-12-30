@@ -8,8 +8,9 @@ const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((n) => ALPHABET[n % 32]).join('');
 
 const MAX_TRACKS = 100, MAX_MEMBERS = 20, DAY = 864e5, KEEP = 7 * DAY, KEEP_PINNED = 365 * DAY; // 모두 나간 방을 남겨 두는 기간. 고정 방은 1년 동안 아무도 안 들어오면 정리
-const HOLD = 25000, CACHE = 32 * 1024 * 1024; // 모두 받을 때까지 기다리는 시간, 메모리에 잠깐 두는 조각의 합
+const HOLD = 12000, QUIET = 100000, CACHE = 32 * 1024 * 1024; // 사람이 고른 곡에서 기다리는 시간, 응답이 없는 연결로 보는 시간, 메모리에 잠깐 두는 조각의 합
 export const emptyRoom = (code, name) => ({ code, name: str(name, 24).trim() || '함께 듣는 방', repeat: 'off', queue: [], cur: null, playing: false, pos: 0, at: 0, seq: 0, n: 0 });
+const ended = (t, pos) => t?.duration > 0 && pos >= t.duration - 1;
 export const livePos = (r, now) => (r.playing ? r.pos + (now - r.at) / 1000 : r.pos);
 
 // 방 상태를 바꾸는 규칙. 바뀐 것이 있으면 true
@@ -53,7 +54,8 @@ export function apply(r, m, { dev = '', ...by } = {}, now) {
     }
     case 'set': {
       if (m.key !== r.cur || idx < 0) return false;
-      const pos = Number.isFinite(m.pos) ? Math.max(0, Math.min(864e2, m.pos)) : livePos(r, now);
+      let pos = Number.isFinite(m.pos) ? Math.max(0, Math.min(864e2, m.pos)) : livePos(r, now);
+      if (m.playing === true && ended(r.queue[idx].track, pos)) pos = 0; // 이미 끝까지 간 곡은 처음부터
       set(r.cur, typeof m.playing === 'boolean' ? m.playing : r.playing, pos);
       return true;
     }
@@ -87,7 +89,6 @@ export class Room {
     this.ctx = ctx;
     this.buckets = new WeakMap();
     this.fileBuckets = new WeakMap();
-    this.haves = new WeakMap(); // 연결 → 받은 파일 번호
     this.asking = new Map(); // "번호:순서" → { to, at }
     this.cache = new Map(); this.cached = 0; // 늦게 요청한 사람을 위해 메모리에만 잠깐 둠. 저장소에는 쓰지 않음
     ctx.blockConcurrencyWhile(async () => { this.r = await ctx.storage.get('room'); if (this.r?.wait) this.hold(this.r.wait, 5000); });
@@ -100,7 +101,7 @@ export class Room {
       const { code, name, key, pinned } = await request.json();
       if (!this.r) {
         const owner = await this.device(key);
-        this.r = { ...emptyRoom(code, name), ...(owner ? { owner, pinned: pinned === true } : {}) };
+        this.r = { ...emptyRoom(code, name), ...(owner ? { owner, pinned: pinned === true } : {}), idle: Date.now() };
         await this.save(); await this.ctx.storage.setAlarm(Date.now() + this.keep());
       }
       return Response.json({ ok: true });
@@ -139,8 +140,8 @@ export class Room {
 
   broadcast(except) {
     const all = this.ctx.getWebSockets().filter((w) => w !== except);
-    const members = all.map((w) => w.deserializeAttachment()).filter(Boolean);
-    const { at, n, owner, ...r } = this.r;
+    const members = all.map((w) => w.deserializeAttachment()).filter(Boolean).map(({ have, at: since, ...m }) => m);
+    const { at, n, owner, idle, ...r } = this.r;
     const msg = JSON.stringify({ ...r, pos: livePos(this.r, Date.now()), members });
     for (const w of all) if (w.deserializeAttachment()) try { w.send(msg); } catch { /* 끊긴 연결 */ }
     return members.length;
@@ -158,9 +159,14 @@ export class Room {
   sockets() { return this.ctx.getWebSockets().filter((w) => w.deserializeAttachment()); }
   owner(id) { return this.sockets().find((w) => w.deserializeAttachment().dev === ownerOf(id)); }
   sharedTrack(id) { return this.r.queue.find((q) => q.track.source === 'shared' && q.track.id === id)?.track; }
-  ready(id, except) { return this.sockets().every((w) => w === except || w.deserializeAttachment().dev === ownerOf(id) || this.haves.get(w)?.has(id)); }
+  // 방이 절전에 들어가면 메모리는 지워지므로, 받은 파일 기록은 연결에 붙여 둠
+  has(w, id) { const a = w.deserializeAttachment(); return a.dev === ownerOf(id) || Boolean(a.have?.includes(id)); }
+  // 화면이 꺼져 멈춘 휴대폰처럼 오래 응답이 없는 연결은 기다리지 않음
+  alive(w) { const at = Math.max(w.deserializeAttachment()?.at || 0, Number(this.ctx.getWebSocketAutoResponseTimestamp?.(w) || 0)); return !at || Date.now() - at < QUIET; }
+  ready(id, except) { return this.sockets().every((w) => w === except || !this.alive(w) || this.has(w, id)); }
   tell(w, m) { try { w.send(typeof m === 'string' || m instanceof ArrayBuffer ? m : JSON.stringify(m)); } catch { /* 끊긴 연결 */ } }
-  hold(id, ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.release(id), ms); }
+  // 타이머가 사라져도 알람이 풀어 줌
+  hold(id, ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.release(id), ms); return this.ctx.storage.setAlarm(Date.now() + ms + 3000); }
   async release(id) {
     clearTimeout(this.timer);
     if (!this.r || this.r.wait !== id) return;
@@ -168,7 +174,8 @@ export class Room {
     await this.save(); this.broadcast();
   }
   // 새로 시작한 곡이 누군가의 파일이면 모두 받을 때까지 멈춰 두고, 주인이 없으면 다음 곡으로
-  settle(cur, seq, except) {
+  // 곡이 끝나 저절로 넘어갈 때(auto)는 기다리지 않음. 소리가 끊기면 화면이 꺼진 휴대폰이 재생을 멈추기 때문
+  settle(cur, seq, except, auto = false) {
     const r = this.r;
     if (r.seq === seq) return;
     r.wait = null; clearTimeout(this.timer);
@@ -176,6 +183,8 @@ export class Room {
       const t = r.queue.find((q) => q.key === r.cur)?.track;
       if (!t || t.source !== 'shared' || !r.playing || r.cur === cur || this.ready(t.id, except)) return;
       const w = this.owner(t.id);
+      const able = this.sockets().some((s) => s !== except && this.alive(s) && this.has(s, t.id));
+      if (able && auto) return;
       if (w && w !== except) { r.playing = false; r.wait = t.id; this.hold(t.id, HOLD); return; }
       for (const s of this.sockets()) if (s !== except) this.tell(s, { t: 'event', kind: 'skip', name: t.title });
       if (i === r.queue.length) { r.playing = false; r.seq += 1; return; }
@@ -186,8 +195,7 @@ export class Room {
     const me = ws.deserializeAttachment(), id = String(m.id), t = me && this.sharedTrack(id);
     if (!t) return;
     if (m.t === 'have') {
-      if (!this.haves.has(ws)) this.haves.set(ws, new Set());
-      this.haves.get(ws).add(id);
+      ws.serializeAttachment({ ...me, have: [...(me.have || []).filter((x) => x !== id), id].slice(-8) });
       if (this.r.wait === id && this.ready(id)) await this.release(id);
     } else if (m.t === 'gone') { // 주인 기기에 파일이 없음
       if (me.dev !== ownerOf(id)) return;
@@ -236,7 +244,7 @@ export class Room {
     try { m = JSON.parse(raw); } catch { return; }
     if (m?.t === 'hello') {
       const old = ws.deserializeAttachment(), secret = str(m.key, 64), dev = secret.length >= 32 ? await deviceId(secret) : '';
-      ws.serializeAttachment({ id: old?.id || crypto.randomUUID(), name: str(m.name, 12).trim() || '손님', color: Math.abs(Math.trunc(m.color) || 0) % 8, dev });
+      ws.serializeAttachment({ id: old?.id || crypto.randomUUID(), name: str(m.name, 12).trim() || '손님', color: Math.abs(Math.trunc(m.color) || 0) % 8, dev, at: Date.now() });
       this.broadcast();
       if (!old) this.event('join', ws);
       return;
@@ -244,7 +252,7 @@ export class Room {
     const me = ws.deserializeAttachment();
     const { cur, seq } = this.r;
     if (!me || !m || !apply(this.r, m, { name: me.name, color: me.color, dev: me.dev }, Date.now())) return;
-    this.settle(cur, seq);
+    this.settle(cur, seq, undefined, m.t === 'step' && m.ended === true);
     if (!this.r.queue.some((q) => q.track.source === 'shared')) { this.cache.clear(); this.cached = 0; }
     await this.save();
     this.broadcast();
@@ -261,19 +269,23 @@ export class Room {
     this.event('leave', ws);
     const wait = this.r.wait;
     if (wait && this.sockets().some((w) => w !== ws)) { // 기다리던 사람이 나감
-      if (this.ready(wait, ws)) { this.haves.delete(ws); Object.assign(this.r, { wait: null, playing: true, pos: 0, at: Date.now() }); clearTimeout(this.timer); this.r.seq += 1; }
+      if (this.ready(wait, ws)) { Object.assign(this.r, { wait: null, playing: true, pos: 0, at: Date.now() }); clearTimeout(this.timer); this.r.seq += 1; }
       else if (ws.deserializeAttachment()?.dev === ownerOf(wait)) { this.r.playing = true; const { seq } = this.r; this.r.seq += 1; this.settle(null, seq, ws); }
       await this.save();
     }
     if (this.broadcast(ws)) return;
     this.r.wait = null; clearTimeout(this.timer); this.cache.clear(); this.cached = 0; this.asking.clear();
     const now = Date.now(); // 모두 나가면 멈추고 일주일(고정 방은 1년) 뒤 정리
-    Object.assign(this.r, { pos: livePos(this.r, now), playing: false, at: now });
+    const pos = livePos(this.r, now);
+    Object.assign(this.r, { pos: ended(this.r.queue.find((q) => q.key === this.r.cur)?.track, pos) ? 0 : pos, playing: false, at: now, idle: now });
     await this.save();
     await this.ctx.storage.setAlarm(now + this.keep());
   }
   async alarm() {
+    if (this.r?.wait) await this.release(this.r.wait);
     if (this.ctx.getWebSockets().length) return this.ctx.storage.setAlarm(Date.now() + DAY);
+    // 기다림을 풀던 알람일 수 있으므로, 비어 있던 기간이 다 찼을 때만 지움
+    if (this.r && !(this.r.idle && Date.now() >= this.r.idle + this.keep() - 60000)) { this.r.idle ||= Date.now(); await this.save(); return this.ctx.storage.setAlarm(this.r.idle + this.keep()); }
     await this.ctx.storage.deleteAll();
     this.r = undefined;
   }
