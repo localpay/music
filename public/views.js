@@ -1,5 +1,5 @@
 // 화면별 내용. 각 함수는 요소 목록을 돌려주고, 재생은 player.js에 맡깁니다.
-import { $, ask, artOf, cover, fmt, h, hash, ib, ic, item, note, pickFiles, saveFile, share, sheet, sky, total } from './ui.js';
+import { $, ask, artOf, cover, fmt, h, hash, ib, ic, item, note, pickFiles, saveFile, share, shareWithImage, sheet, sky, total } from './ui.js';
 import { episodes, bookChapters, findBooks, findShows, findStations, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, songRadio, suggestKeywords, topShows, trending, underground } from './data.js';
 import { LANGS, artOfBook, filterChapters, knownTitle } from './books.js';
 import { youtubeMusicRadio } from './radio.js';
@@ -229,7 +229,14 @@ const useSheet = () => sheet('음원 이용 방식', h('p', { textContent: '상�
     S.use = k; keep('use'); setUse(k); turn += 1; making = null; S.daily = S.weekly = null; keep('daily'); keep('weekly');
     note(`${name} 모드로 바꿨어요.`); hooks.syncSources?.().then(render);
   }, k === S.use)));
-const settings = () => sheet('설정',item('info','백그라운드 재생 진단',()=>hooks.backgroundHelp?.()),item(S.autoBackground?'check':'tune','백그라운드 자동 전환: '+(S.autoBackground?'켜짐':'꺼짐'),()=>{if(P.setAutoBackground(!S.autoBackground)){note('백그라운드 자동 전환 '+(S.autoBackground?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.autoBackground),item(S.lockMode?'check':'tune','잠금 재생 우선: '+(S.lockMode?'켜짐':'꺼짐'),()=>{if(P.setLockMode(!S.lockMode)){note('잠금 재생 우선 '+(S.lockMode?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.lockMode), item('mic','음성·텍스트 명령',()=>hooks.voiceCommands?.()),item('cast','즐겨 쓰는 스피커 관리',()=>hooks.speakerSettings?.()), item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
+// 이미지는 누르기 전에 미리 받아 둠. 누른 뒤 받으면 브라우저가 공유 창을 막을 수 있음
+function shareApp() {
+  const url = `${location.origin}/`, text = '웨이브룸에서 음악, 찬양, 오디오성경을 들어 보세요.';
+  let file = null;
+  fetch('/share.jpg').then((r) => (r.ok ? r.blob() : null)).then((b) => { if (b) file = new File([b], 'waveroom.jpg', { type: 'image/jpeg' }); }).catch(() => {});
+  sheet('웨이브룸 공유', item('link', '링크 보내기 · 카카오톡, 문자', () => share('웨이브룸', url)), item('plus', '이미지와 함께 보내기 · 이메일', () => shareWithImage(file, '웨이브룸', text, url)));
+}
+const settings = () => sheet('설정',item('link','웨이브룸 공유하기',()=>setTimeout(shareApp)),item('info','백그라운드 재생 진단',()=>hooks.backgroundHelp?.()),item(S.autoBackground?'check':'tune','백그라운드 자동 전환: '+(S.autoBackground?'켜짐':'꺼짐'),()=>{if(P.setAutoBackground(!S.autoBackground)){note('백그라운드 자동 전환 '+(S.autoBackground?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.autoBackground),item(S.lockMode?'check':'tune','잠금 재생 우선: '+(S.lockMode?'켜짐':'꺼짐'),()=>{if(P.setLockMode(!S.lockMode)){note('잠금 재생 우선 '+(S.lockMode?'켜짐':'꺼짐'));render();}else note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');},S.lockMode), item('mic','음성·텍스트 명령',()=>hooks.voiceCommands?.()),item('cast','즐겨 쓰는 스피커 관리',()=>hooks.speakerSettings?.()), item('tune', '취향 다시 고르기', () => go('#/taste')), item('info', `음원 이용 방식: ${USES[S.use]}`, () => setTimeout(useSheet)), item('down2', '모든 플레이리스트 내보내기', () => (S.playlists.length ? saveFile(fileName('playlists'), exportPlaylists(S.playlists)) : note('내보낼 플레이리스트가 없어요.'))), item('up', '플레이리스트 가져오기', importFile),
   installer && item('plus', '홈 화면에 앱 설치', () => { installer.prompt(); installer = null; }), item('info', '도움말 · 화면 잠금 재생 / Nest Mini', () => setTimeout(helpSheet)));
 
 /* ---------- 순서 바꾸기: 끌거나 키보드 위아래 ---------- */

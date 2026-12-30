@@ -112,6 +112,12 @@ export async function share(title, url) {
     else { await navigator.clipboard.writeText(url); note('링크를 복사했어요.'); }
   } catch (e) { if (e.name !== 'AbortError') note(url); }
 }
+// 이메일처럼 링크 미리보기가 없는 곳을 위해 대표 이미지를 파일로 함께 보냄. 파일 공유가 안 되면 링크만
+export async function shareWithImage(file, title, text, url) {
+  const data = { files: [file], title, text: `${text}\n${url}` };
+  if (!file || !navigator.canShare?.(data)) return share(title, url);
+  try { await navigator.share(data); } catch (e) { if (e.name !== 'AbortError') await share(title, url); }
+}
 export function saveFile(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   h('a', { href: url, download: name }).click();
