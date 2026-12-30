@@ -2,6 +2,13 @@
 
 광고 없는 음악을 먼저 들려주는 플레이어. Vanilla JavaScript와 Cloudflare Workers로 만들었고 빌드 과정이 없습니다.
 
+## v6.18에서 바뀐 것 — 설치한 앱에서도 스피커로 듣기
+
+- 설치한 앱(PWA)과 삼성 인터넷에서 스피커 버튼을 누르면 "이 앱에서 스피커 선택"이 나옵니다. Google Cast SDK 대신 브라우저에 들어 있는 원격 재생 기능(Remote Playback API)을 씁니다. 15초보다 긴 곡만 됩니다.
+- 내 파일은 v6.17의 임시 주소로 재생하고, 연결을 끊으면 지웁니다. 다음 내 파일 두 곡도 미리 올립니다.
+- 연결할 때 소리가 갑자기 커지지 않도록 음량을 40 이하로 낮추고, 끊으면 휴대폰 음량으로 되돌립니다.
+- 앱에서 기기 선택 창이 열리지 않으면 "Chrome에서 현재 곡 이어 듣기"로 내 파일도 넘길 수 있습니다. Chrome이 임시 주소에서 파일을 받아 자기 "내 파일"에 넣습니다.
+
 ## v6.17에서 바뀐 것 — 내 파일을 Nest Mini로 듣기
 
 - 내 파일을 재생하면서 스피커 버튼 → "이 파일을 스피커로 듣기" → "Google Cast 기기 선택"을 누르면 Google Cast 스피커에서 재생됩니다. Chrome에서 사용하세요.
@@ -297,6 +304,7 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 | `public/share-files.js` | 방에서 내 파일을 나눠 보내고 받는 규칙 |
 | `public/rooms.js` | 들어갔던 방 목록 |
 | `src/cast-file.js`, `public/cast-files.js` | 내 파일을 스피커로 보내는 임시 보관 |
+| `public/remote-play.js` | 설치한 앱에서 스피커로 듣기(Remote Playback API) |
 | `src/sources/` | 소스 어댑터(audius, jamendo, openverse, archive, commons, freesound), 실행기(index), 장르 매핑표(genres) |
 | `src/worker.js` | 검색·추천 API, 요청 제한 |
 | `src/room.js` | 같이 듣기 방 (Durable Object) |

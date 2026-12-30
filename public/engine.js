@@ -54,11 +54,12 @@ function createAudio(audio, on) {
     load(t,pos,go){
       generation++;attempt++;intended=Boolean(go);stale=false;
       const old=blob;blob='';track=t;pending=pos>0?pos:null;
-      if(t.source==='local'||t.source==='shared')blob=URL.createObjectURL(t.source==='local'?fileOf(t.id):sharedBlob(t.id));
+      const url=t.source==='local'&&on.speakerUrl?.(t); // 스피커로 들을 때는 스피커가 열 수 있는 임시 주소
+      if(!url&&(t.source==='local'||t.source==='shared'))blob=URL.createObjectURL(t.source==='local'?fileOf(t.id):sharedBlob(t.id));
       // Preserve the original element and its media session across tracks.
       // src changes reset the media resource; don't pause before the next play.
       audio.preload='auto';
-      audio.src=blob||t.stream;
+      audio.src=blob||url||t.stream;
       // Set the default playback start position immediately; metadata event retries.
       try{audio.currentTime=Math.max(0,pos||0);}catch{}
       if(old)URL.revokeObjectURL(old);

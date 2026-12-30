@@ -17,6 +17,7 @@ import { createCastSender } from './cast-sender.js';
 import { castDescriptor, CAST_UNSUPPORTED, disconnectPlan, nextCastIndex } from './cast-policy.js';
 import { receiverInfo, validFavorite, sameReceiver } from './voice.js';
 import { castControls, castTrackStatus } from './cast-ui.js';
+import { createRemote } from './remote-play.js';
 import { ACCEPT, localTracks, addFiles, hasFile, matchLocal, restoreFiles } from './local-files.js';
 import { connectRoom, driftAction } from './room-client.js';
 import { isSpoken, SOURCES, dedupe, errorText, uid } from './sources.js';
@@ -58,6 +59,7 @@ let nudge, sleepTimer = null, sleepEnd = false, backgroundNotice='', lastCheckpo
 export const sleeping = () => Boolean(sleepTimer || sleepEnd);
 
 const engineEvents = {
+  speakerUrl: (t) => (remoteMode || remote.active() ? castDescriptor(t)?.url : ''),
   state(on) {
     S.playing = on; S.waiting = false;
     if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); feedRadio(); if (current()?.source === 'station') hooks.stationPlayed?.(current()); if (current()?.source === 'book') rememberBook(current()); }
@@ -152,6 +154,37 @@ export const cast = createCastSender({on:{
   stopped() {if (engine.isCast()) {S.want=S.playing=S.waiting=false;notify();}},
   error(message) {note(message,true);if(engine.isCast()){S.want=S.playing=S.waiting=false;notify();}},
 }});
+// 설치한 앱에서 스피커로 듣기(remote-play.js). 재생기는 그대로 <audio>이고 소리만 스피커에서 남
+let remoteMode = false, remoteLeaving = false, phoneVolume = null;
+export const remote = createRemote($('audio'), {
+  connecting() { phoneVolume ??= S.volume; S.volume = Math.min(S.volume, 40); engine.setVolume(S.volume, S.muted); notify(); }, // 스피커에서 갑자기 큰 소리가 나지 않게
+  connect() { remoteMode = true; note('스피커에서 재생해요.'); if (!S.playing && current()) resume(); readyNextFile(); notify(); },
+  disconnect() {
+    const t = current(), pos = engine.position(), go = remoteLeaving && (S.playing || S.want);
+    remoteMode = remoteLeaving = false;
+    if (phoneVolume !== null) { S.volume = phoneVolume; phoneVolume = null; engine.setVolume(S.volume, S.muted); }
+    if (t && engine.isAudio()) { if (t.source === 'local') start(pos, go, false, 1, true); else if (!go) pause(); }
+    dropCastFiles();
+    note(go ? '휴대폰에서 이어 재생해요.' : '스피커 연결이 끊겼어요. 재생 버튼을 누르면 휴대폰에서 들을 수 있어요.', !go);
+    notify();
+  },
+});
+export const speakerOn = () => cast.status().connected || remote.active();
+// 스피커가 열 수 있는 주소로 다시 불러와 기기 선택 창을 열 준비를 함
+export async function prepareRemote(t) {
+  if (R.room || current() !== t || !canSendTrack(t) || !remote.supported) return false;
+  if (engine.loaded() !== t || !remote.ready()) {
+    remoteMode = 'prepare';
+    start(engine.loaded() === t ? engine.position() : savedPos(), S.playing || S.want, false, 1, true);
+    remoteMode = true;
+  }
+  for (let i = 0; i < 50 && current() === t; i += 1) { if (remote.ready()) return true; await new Promise((r) => setTimeout(r, 200)); }
+  return false;
+}
+export function promptRemote() { // 누른 순간 바로 불러야 함
+  remoteLeaving = remote.active();
+  return remote.prompt().then((m) => { if (remote.active()) setTimeout(() => { remoteLeaving = false; }, 1500); return m; });
+}
 export const engine = createEngine($('audio'), engineEvents, cast);
 const media=createMediaControls({on:{
   play:()=>resume(),pause:()=>pause(),stop:()=>pause(),
@@ -318,6 +351,7 @@ export function playLockQueue(original){
 }
 
 export function castControl(t=current()){
+  if(remote.active())return {action:'disconnect',state:'connected',reason:'스피커에서 재생 중 · 다시 누르면 연결을 끊을 수 있어요',media:castTrackStatus(t,S.use),canChoose:false};
   return castControls(cast.status(),t,{use:S.use,room:!!R.room,leaving:castLeaving,rejected:castRejected});
 }
 export const castHint=(t=current())=>castControl(t).reason;
@@ -341,7 +375,7 @@ function readyNextFile() {
   const n = S.queue.length, soon = S.repeat === 'one' ? [] : [1, 2].map((d) => S.queue[(S.index + d) % n]);
   const files = soon.filter((t) => t && S.castFiles && canUpload(t));
   dropCastFiles([current(), ...files].map((t) => t.id));
-  files.reduce((p, t) => p.then(() => (engine.isCast() ? uploadCastFile(t).catch(() => {}) : null)), Promise.resolve()).then(() => { if (files.length && !cast.status().connected) dropCastFiles(); });
+  files.reduce((p, t) => p.then(() => (speakerOn() ? uploadCastFile(t).catch(() => {}) : null)), Promise.resolve()).then(() => { if (files.length && !speakerOn()) dropCastFiles(); });
 }
 export function canSendTrack(t){return !!(t&&castDescriptor(t)&&allowedFor(t,S.use));}
 export function requestCastIntent({tracks=null,index=0,ctx='',expected=null,play=false,replaceOriginal=null,allowDiscovery=false}={}){
@@ -363,6 +397,7 @@ export function requestCastIntent({tracks=null,index=0,ctx='',expected=null,play
   return cast.request({allowNoDevices:allowDiscovery}).then(ok=>{if(pendingCast===plan){pendingCast=null;if(!ok)note(cast.status().requestError||'스피커 선택을 완료하지 않았어요. 다시 시도해 주세요.');}return ok;});
 }
 export function castAction() {
+  if(remote.active())return promptRemote().then(m=>{if(m)note(m,true);});
   // A refresh can complete a pending handoff; never reconnect on that same tap.
   if(castLeaving||cast.status().ending){note('휴대폰으로 가져오는 중이에요.');return false;}
   const previous=cast.status().connected;
@@ -380,7 +415,7 @@ export function castAction() {
   if(control.action==='connect')return requestCastIntent().then(ok=>{if(!ok&&cast.status().requestError)hooks.castRequestFailed?.();return ok;});
   hooks.castHelp?.();
 }
-export function stopCast() {if(cast.status().connected && !castLeaving)return castAction();return false;}
+export function stopCast() {if(remote.active())return castAction();if(cast.status().connected && !castLeaving)return castAction();return false;}
 function failed(text) {
   S.playing = S.waiting = false; S.errors += 1;
   note(text, true);
@@ -413,14 +448,20 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
     return;
   }
   castUp = null;
-  if (!R.room && cast.status().connected && t.source === 'local') renewCastFile(t.id);
-  if (!R.room && cast.status().connected && !castDescriptor(t) && canUpload(t) && allowedFor(t, S.use) && S.castFiles) {
+  if (remoteMode === true && !remote.active()) { remoteMode = false; if (!cast.status().connected) dropCastFiles(); } // 준비만 하고 연결하지 않은 채 다른 곡으로 넘어감
+  if (!R.room && speakerOn() && t.source === 'local') renewCastFile(t.id);
+  if (!R.room && speakerOn() && !castDescriptor(t) && canUpload(t) && allowedFor(t, S.use) && S.castFiles) {
     // 스피커에 연결된 채 내 파일로 넘어옴: 올린 뒤 같은 곡이면 이어서 보냄
     engine.stop(); S.waiting = true; hooks.paint();
     const at = revision;
     uploadCastFile(t, (p) => { if (at === revision) { castUp = p; hooks.paint(); } }).then(() => { if (at === revision) start(pos, play, auto, direction, exactPosition); },
       (e) => { if (at === revision) { castUp = null; S.waiting = S.want = false; note(e.message, true); notify(); } });
     return;
+  }
+  if (!R.room && remote.active() && !canSendTrack(t)) {
+    const i = auto ? nextCastIndex(S.queue, S.index, { direction, auto, repeat: S.repeat, shuffle: S.shuffle, canPlay: (x) => (castDescriptor(x) || S.castFiles && canUpload(x)) && allowedFor(x, S.use) }) : -1;
+    if (i >= 0) { S.index = i; return start(0, play, auto, direction); }
+    note('이 곡은 스피커로 보낼 수 없어 휴대폰에서 재생해요.', true);
   }
   if (!R.room && cast.status().connected && (!castDescriptor(t) || !allowedFor(t,S.use))) {
     engine.stop();
@@ -454,7 +495,7 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
   if(t.source==='youtube')notify();
   else {S.waiting=Boolean(play);hooks.paint();}
   engine.load(t, pos, play, !R.room && cast.status().connected);
-  if (engine.isCast()) readyNextFile();
+  if (engine.isCast() || remote.active()) readyNextFile();
   if (play && t.source === 'youtube') nudge = setTimeout(() => { if (!S.playing && S.want) note('재생이 안 되면 영상 창을 한 번 눌러 주세요.'); }, 4000);
   checkpoint(true);syncMedia(true);hooks.paint();
 }
@@ -662,7 +703,7 @@ export function removeDupes() {
   note(n === S.queue.length ? '중복 곡이 없어요.' : `중복 ${n - S.queue.length}곡을 뺐어요.`);
   saveSession(); hooks.render();
 }
-export function setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); S.muted = false; engine.setVolume(S.volume); if(!engine.isCast()) keep('volume'); notify(); }
+export function setVolume(v) { S.volume = Math.max(0, Math.min(100, Math.round(v))); S.muted = false; engine.setVolume(S.volume); if(!engine.isCast()&&!remote.active()) keep('volume'); notify(); }
 export function mute() { S.muted = !S.muted; engine.setVolume(S.volume,S.muted); notify(); }
 export function setRate(r) { probeSeek++;S.rate = r; engine.setRate(r); keep('rate'); syncMedia(true);notify(); }
 export const repeatMode = () => (R.room ? R.state?.repeat || 'off' : S.repeat);
