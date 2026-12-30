@@ -3,6 +3,7 @@ import { $, h, ask, item, note, pickFiles, share, sheet } from './ui.js';
 import { api, refreshTracks, setUse } from './data.js';
 import { allowedFor } from './license.js';
 import { createEngine } from './engine.js';
+import { bookIdOf } from './books.js';
 import { RADIO_CTX } from './radio.js';
 import { isYouTubeMusicTrack, youtubeMusicPosition, youtubeMusicUrl } from './youtube-music.js';
 import { createMediaControls, isPageHidden, nextBackgroundIndex, isDirectAudio } from './background.js';
@@ -15,7 +16,7 @@ import { receiverInfo, validFavorite, sameReceiver } from './voice.js';
 import { castControls, castTrackStatus } from './cast-ui.js';
 import { ACCEPT, addFiles, hasFile, matchLocal, restoreFiles } from './local-files.js';
 import { connectRoom, driftAction } from './room-client.js';
-import { SOURCES, dedupe, errorText, uid } from './sources.js';
+import { isSpoken, SOURCES, dedupe, errorText, uid } from './sources.js';
 import { migrate, newId, store } from './storage.js';
 import { readTaste } from './taste.js';
 
@@ -27,7 +28,7 @@ export const S = {
   queue: saved?.queue || [], index: saved?.index ?? -1, ctx: saved?.ctx || '', playing: false, want: false, waiting: false, errors: 0,
   shuffle: store.get('shuffle', false), repeat: store.get('repeat', 'off'), volume: store.get('volume', 80), muted: false, rate: store.get('rate', 1),
   adFree: store.get('adFree', true), lockMode: store.get('lockMode',false)===true, autoBackground:store.get('autoBackground',false)===true, likes: store.get('likes', []), history: store.get('history', []), playlists: store.get('playlists', []),
-  podPos: store.get('podPos', {}), recent: store.get('recent', []), me: store.get('me', null),
+  podPos: store.get('podPos', {}), books: store.get('books', []), recent: store.get('recent', []), me: store.get('me', null),
   recs: store.get('recs', {}), daily: store.get('daily', null), weekly: store.get('weekly', null), activity: store.get('activity', null),
   use: store.get('use', 'personal') === 'commercial' ? 'commercial' : 'personal', sources: store.get('sources', ['audius', 'archive', 'commons']),
   taste: readTaste(store.get('taste', null)),
@@ -56,7 +57,7 @@ export const sleeping = () => Boolean(sleepTimer || sleepEnd);
 const engineEvents = {
   state(on) {
     S.playing = on; S.waiting = false;
-    if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); feedRadio(); if (current()?.source === 'station') hooks.stationPlayed?.(current()); }
+    if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); feedRadio(); if (current()?.source === 'station') hooks.stationPlayed?.(current()); if (current()?.source === 'book') rememberBook(current()); }
     else if(engine.isAudio()){S.want=false;checkpoint(true);}
     notify();
   },
@@ -67,11 +68,11 @@ const engineEvents = {
     S.playing = false;
     S.waiting=false;
     if(!R.room && engine.isAudio() && t){spot={id:uid(t),pos:0};store.set('sessionPos',spot);}
-    if (t?.source === 'podcast') { delete S.podPos[t.id]; keep('podPos'); }
+    if (isSpoken(t)) { delete S.podPos[t.id]; keep('podPos'); }
     if (sleepEnd) { sleepEnd = false; S.want = false; note('취침 타이머로 재생을 멈췄어요.'); return notify(); }
     if (R.room) { R.room.send({ t: 'step', d: 1, key: R.key, ended: true }); return; }
     if (S.repeat === 'one') { if (engine.isCast()) start(0,true,true); else { S.want=true;engine.seek(0); engine.play(); } return; }
-    if (!S.shuffle && S.repeat === 'off' && S.index >= S.queue.length - 1) { S.want = false; return notify(); }
+    if ((!S.shuffle || t?.source === 'book') && S.repeat === 'off' && S.index >= S.queue.length - 1) { S.want = false; return notify(); }
     step(1, true);
   },
   error(code) {
@@ -158,7 +159,7 @@ const playbackProbe=createPlaybackProbe();let probeSeek=0;
 function probeSnapshot(){
   const t=current(),loaded=engine.loaded();
   const direct=Boolean(t&&loaded===t&&isDirectAudio(t)&&engine.isAudio()&&!R.room&&!cast.status().connected&&!cast.status().ending&&!castLeaving);
-  return {id:t?uid(t):'',revision:revision+':'+probeSeek,rate:t?.source==='podcast'?S.rate:1,direct,
+  return {id:t?uid(t):'',revision:revision+':'+probeSeek,rate:isSpoken(t)?S.rate:1,direct,
     playing:direct&&S.playing&&!S.waiting,position:direct?engine.position():null,duration:direct?engine.duration():null};
 }
 export const playbackProbeStatus=()=>playbackProbe.status();
@@ -169,7 +170,7 @@ export function syncMedia(force=false){
   const t=current(), loaded=engine.loaded();
   const active=!!(t&&loaded&&uid(t)===uid(loaded)&&(engine.isAudio()||engine.isCast()));
   media.sync({track:t,active,playing:S.playing||S.waiting&&S.want,duration:active?engine.duration():0,position:active?engine.position():0,
-    rate:t?.source==='podcast'&&!R.room&&!engine.isCast()?S.rate:1,album:S.ctx,force});
+    rate:isSpoken(t)&&!R.room&&!engine.isCast()?S.rate:1,album:S.ctx,force});
 }
 function notify(){syncMedia();hooks.paint();}
 export function checkpoint(force=false){
@@ -181,13 +182,13 @@ export function checkpoint(force=false){
   // A finished track is saved at its start, not its end.
   if(!S.want && !S.playing && engine.duration()>0 && p>=engine.duration()){
     spot={id:key,pos:0};store.set('sessionPos',spot);
-    if(t.source==='podcast'){delete S.podPos[t.id];keep('podPos');}
+    if(isSpoken(t)){delete S.podPos[t.id];keep('podPos');}
     return;
   }
   savePos();
-  if(t.source==='podcast'){
+  if(isSpoken(t)){
     if(p>10)S.podPos[t.id]=Math.floor(p);else delete S.podPos[t.id];
-    S.podPos=Object.fromEntries(Object.entries(S.podPos).slice(-100));keep('podPos');
+    S.podPos=Object.fromEntries(Object.entries(S.podPos).slice(-300));keep('podPos');
   }
 }
 export function onBackground(reason='visibilitychange'){
@@ -207,7 +208,7 @@ export function onBackground(reason='visibilitychange'){
         const [validated]=matchAlternatives(t,[approval.candidate],S.use);
         if(validated&&canAutoBackgroundPlay(validated))candidate=validated;
       }
-      if(!candidate)index=nextBackgroundIndex(S.queue,S.index,{auto:true,repeat:S.repeat,shuffle:S.shuffle,canPlay:canAutoBackgroundPlay});
+      if(!candidate)index=nextBackgroundIndex(S.queue,S.index,{auto:true,repeat:S.repeat,shuffle:S.shuffle&&current()?.source!=='book',canPlay:canAutoBackgroundPlay});
     }
     clearTimeout(nudge);
     if(eligible&&(candidate||index>=0)){
@@ -417,7 +418,8 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
     S.want = false; notify();
     return repick();
   }
-  if (!exactPosition && !pos && t.source === 'podcast' && !R.room) pos = S.podPos[t.id] || 0;
+  if (!exactPosition && !pos && isSpoken(t) && !R.room) pos = S.podPos[t.id] || 0;
+  if (isSpoken(t) && !exactPosition && t.duration > 60 && pos > t.duration - 5) pos = 0; // 끝까지 들은 회차는 처음부터
   // Keep the native media session registered across direct-audio track changes.
   // The video window still needs its foreground layout before an iframe load.
   if(t.source==='youtube')notify();
@@ -449,6 +451,12 @@ export async function takeFiles(fs, play = true) {
 const repick = () => sheet('파일을 다시 골라 주세요', h('p', { textContent: '이 기기에 보관되지 않은 파일이에요. 같은 파일을 고르면 보관하고 이어서 들을 수 있어요.' }), item('file', '파일 고르기', () => chooseFiles(false)));
 
 // 보관해 둔 파일을 다시 연결하고 화면을 새로 그림
+// 듣던 책: 책마다 마지막으로 들은 장을 기억
+function rememberBook(t) {
+  const id = bookIdOf(t);
+  S.books = [{ id, title: t.artist, art: t.art, chapter: t.id, name: t.title }, ...S.books.filter((b) => b.id !== id)].slice(0, 20);
+  keep('books'); hooks.bookPlayed?.();
+}
 export const wakeFiles = async () => { if (await restoreFiles()) { notify(); hooks.render(); } };
 // 유튜브 곡과 같은 노래가 내 파일에 있으면 내 파일로 바꿈
 const own = (t) => (R.room ? t : matchLocal(t) || t);
@@ -477,7 +485,7 @@ export function playList(tracks, i = 0, ctx = '', { exact = false } = {}) {
   start();
 }
 // 곡 라디오: 고른 곡을 바로 재생하고 비슷한 곡을 뒤에 이어 붙임. 끝에 가까워지면 지금 곡을 기준으로 더 찾음
-export const canRadio = (t) => Boolean(t && !R.room && !t.live && t.source !== 'podcast');
+export const canRadio = (t) => Boolean(t && !R.room && !t.live && !isSpoken(t));
 export function startRadio(t) {
   if (!canRadio(t) || waitForCastReturn()) return;
   const ctx = RADIO_CTX + t.title.slice(0, 60);
@@ -571,7 +579,7 @@ export function step(d, auto = false) {
     if(S.queue[(S.index+d+n)%n]?.source==='youtube'){backgroundNotice='YouTube 영상은 건너뛰고 재생목록의 오디오 곡을 이어서 들었어요.';if(!isPageHidden()){note(backgroundNotice);backgroundNotice='';}}
   } else {
     i=(S.index+d+n)%n;
-    if(S.shuffle&&n>1)do{i=Math.floor(Math.random()*n);}while(i===S.index);
+    if(S.shuffle&&n>1&&current()?.source!=='book')do{i=Math.floor(Math.random()*n);}while(i===S.index);
   }
   if (!auto) S.errors = 0;
   S.index = i; start(0, true, auto, d);

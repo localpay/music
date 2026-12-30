@@ -9,10 +9,13 @@ export const SOURCES = {
   commons: { rank: 6, name: 'Wikimedia Commons', badge: '광고 없음 · 공개 음원', adFree: true, player: 'audio', site: 'Wikimedia Commons' },
   freesound: { rank: 7, name: 'Freesound 클립', badge: '광고 없음 · CC0 클립', adFree: true, player: 'audio', site: 'Freesound' },
   podcast: { rank: 8, name: '팟캐스트', badge: '팟캐스트', adFree: true, player: 'audio', site: 'Apple 팟캐스트' },
+  book: { rank: 8.2, name: '오디오북', badge: '광고 없음 · LibriVox', adFree: true, player: 'audio', site: 'LibriVox' },
   station: { rank: 8.5, name: '찬양 라디오', badge: '인터넷 라디오 · 방송 광고 나올 수 있음', adFree: false, player: 'audio', site: '방송국 홈페이지' },
   youtube: { rank: 9, name: 'YouTube', badge: 'YouTube 공식 재생 · 광고 나올 수 있음', adFree: false, player: 'youtube', site: 'YouTube' },
 };
 export const MUSIC = ['audius', 'jamendo', 'openverse', 'archive', 'commons', 'freesound']; // 광고 없는 음악 소스
+// 말소리: 듣던 위치를 기억하고 속도를 바꿀 수 있음
+export const isSpoken = (t) => t?.source === 'podcast' || t?.source === 'book';
 export const isMusic = (id) => MUSIC.includes(id);
 export const unlabeled = (t) => isMusic(t.source) && !t.license;
 export const badgeOf = (t) => (unlabeled(t) ? `${SOURCES[t.source].name} · 라이선스 미표기` : SOURCES[t.source].badge);

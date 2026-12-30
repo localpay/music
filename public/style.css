@@ -361,3 +361,6 @@ body.ytmusic.choosing.has .setup .bar{bottom:calc(116px + var(--safe))}
 .background-diagnostic a{color:var(--ink);text-decoration:underline}
 #bg-probe-status{padding:12px;border:1px solid var(--line);border-radius:10px;color:var(--ink);line-height:1.5}
 #bg-probe-status[data-phase=observed]{color:#b8d8c8}
+
+.field{width:100%;min-height:48px;margin:12px 0;padding:0 16px;border:0;border-radius:10px;background:#f4f6ef;color:#141614;font:inherit}
+.field::placeholder{color:#5b615b}

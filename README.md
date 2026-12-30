@@ -2,6 +2,14 @@
 
 광고 없는 음악을 먼저 들려주는 플레이어. Vanilla JavaScript와 Cloudflare Workers로 만들었고 빌드 과정이 없습니다.
 
+## v6.9에서 바뀐 것 — 오디오성경과 오디오북
+
+- **오디오북·성경** 탭: LibriVox의 무료 낭독(퍼블릭 도메인 표시가 있는 책만)을 Internet Archive에서 찾아 재생합니다. "요한복음", "천로역정" 같은 한국어 이름으로도 찾습니다.
+- **한국어 성경**: LibriVox에는 한국어 성경이 없습니다(2026-12-30 확인, 한국어 책은 3권). 한국어는 교회·방송사가 공개한 Apple 팟캐스트에서 찾습니다.
+- **이어 듣기**: 책마다 마지막 장, 장마다 듣던 위치를 이 기기에 기억하고, 다음 장으로 자동으로 넘어갑니다. 책은 셔플을 켜도 순서대로 재생합니다. 재생 속도와 취침 타이머를 함께 쓸 수 있습니다.
+- 장 목록은 화면이 archive.org에서 직접 받습니다(성경 전권은 수 MB). 그래서 CSP `connect-src`에 archive.org를 추가했습니다. 음원은 서버를 거치거나 저장하지 않습니다.
+- 퍼블릭 도메인 표시는 미국 기준입니다. 오디오북의 Cast 전송은 지원하지 않습니다.
+
 ## v6.8에서 바뀐 것 — 찬양 라디오
 
 - **찬양 라디오**: 검색의 "찬양 라디오" 탭에서 CBS JOY4U 같은 인터넷 라디오를 듣습니다. 방송국 이름이나 장르로도 찾습니다. 한국 방송이 먼저 나옵니다.
@@ -231,6 +239,7 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 | `public/outside.js` | 외부 사이트 검색 링크 목록 |
 | `public/radio.js` | 곡 라디오의 검색어와 섞는 규칙 |
 | `src/stations.js` | 인터넷 라디오 방송국 찾기(Radio Browser) |
+| `public/books.js` | 오디오북·성경 검색식, 장 목록, 한국어 책 이름 |
 | `src/sources/` | 소스 어댑터(audius, jamendo, openverse, archive, commons, freesound), 실행기(index), 장르 매핑표(genres) |
 | `src/worker.js` | 검색·추천 API, 요청 제한 |
 | `src/room.js` | 같이 듣기 방 (Durable Object) |

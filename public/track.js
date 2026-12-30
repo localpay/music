@@ -6,14 +6,14 @@ export const str = (v, n) => String(v ?? '').slice(0, n);
 export const https = (v) => (/^https:\/\//.test(v) ? str(v, 1000) : '');
 const ID = {
   youtube: /^[\w-]{11}$/, audius: /^\w{1,20}$/, podcast: /^\d{1,20}$/, local: /^[a-z0-9]{1,20}$/, station: /^[0-9a-f-]{36}$/,
-  jamendo: /^\d{1,12}$/, openverse: /^[0-9a-f-]{36}$/, archive: /^[\w.-]{1,100}~[a-z0-9]{1,8}$/, commons: /^\d{1,15}$/, freesound: /^\d{1,15}$/,
+  jamendo: /^\d{1,12}$/, openverse: /^[0-9a-f-]{36}$/, archive: /^[\w.-]{1,100}~[a-z0-9]{1,8}$/, book: /^[\w.-]{1,100}~[a-z0-9]{1,8}$/, commons: /^\d{1,15}$/, freesound: /^\d{1,15}$/,
 };
-const SITE = { audius: 'Audius', jamendo: 'Jamendo', openverse: 'Openverse', archive: 'Internet Archive', commons: 'Wikimedia Commons', freesound: 'Freesound' };
+const SITE = { audius: 'Audius', jamendo: 'Jamendo', openverse: 'Openverse', archive: 'Internet Archive', commons: 'Wikimedia Commons', freesound: 'Freesound', book: 'LibriVox' };
 
 // 새 소스는 확인된 주소의 음원·그림만 허용. 다른 주소가 섞여 들어오면 버림
 const host = (...ends) => (h) => ends.some((e) => h === e || h.endsWith(`.${e}`));
-const STREAM = { jamendo: host('storage.jamendo.com'), openverse: host('storage.jamendo.com', 'upload.wikimedia.org'), archive: host('archive.org'), commons: host('upload.wikimedia.org'), freesound: host('cdn.freesound.org') };
-const ART = { jamendo: host('usercontent.jamendo.com'), openverse: host('usercontent.jamendo.com', 'upload.wikimedia.org'), archive: host('archive.org'), commons: host('upload.wikimedia.org'), freesound: host('cdn.freesound.org') };
+const STREAM = { jamendo: host('storage.jamendo.com'), openverse: host('storage.jamendo.com', 'upload.wikimedia.org'), archive: host('archive.org'), book: host('archive.org'), commons: host('upload.wikimedia.org'), freesound: host('cdn.freesound.org') };
+const ART = { jamendo: host('usercontent.jamendo.com'), openverse: host('usercontent.jamendo.com', 'upload.wikimedia.org'), archive: host('archive.org'), book: host('archive.org'), commons: host('upload.wikimedia.org'), freesound: host('cdn.freesound.org') };
 function onHost(v, ok) {
   let u;
   try { u = new URL(v); } catch { return ''; }

@@ -1,8 +1,9 @@
 // API 키를 브라우저에 노출하지 않기 위한 검색 서버 (Cloudflare Workers)
 import { MIXES, GENRES } from '../public/mixes.js';
 import { toEpisode, toShow, toTopShow, podcastUrl } from '../public/podcast.js';
-import { ADAPTERS, SourceError, enabledSources, runSource, searchSource, syncResting } from './sources/index.js';
+import { ADAPTERS, SourceError, USER_AGENT, enabledSources, runSource, searchSource, syncResting } from './sources/index.js';
 import { canSuggestRemote, metadataSuggestions, suggestionSources } from '../public/suggestions.js';
+import { bookQuery, toBook, toChapters, BOOK_ID } from '../public/books.js';
 import { countPlay, findStations } from './stations.js';
 import { mixRadio, radioQueries } from '../public/radio.js';
 import { newCode, CODE } from './room.js';
@@ -101,6 +102,19 @@ async function songRadio(env, { v, title, artist }) {
   return mixRadio(seed, similar.value || [], same.value || []);
 }
 
+async function archiveJson(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(12000) }).catch(() => null);
+  if (!res?.ok) throw new ApiError(502, '오디오북 서버가 응답하지 않아요. 잠시 후 다시 시도해 주세요.');
+  return res.json();
+}
+async function findBooks(q, lang) {
+  const url = new URL('https://archive.org/advancedsearch.php');
+  for (const [k, v] of [['q', bookQuery(q, lang)], ...['identifier', 'title', 'creator', 'language', 'runtime', 'licenseurl'].map((f) => ['fl[]', f]), ['sort[]', 'downloads desc'], ['rows', 60], ['output', 'json']]) url.searchParams.append(k, v);
+  const body = await archiveJson(url);
+  if (!body?.response) throw new ApiError(502, '오디오북 서버가 응답하지 않아요. 잠시 후 다시 시도해 주세요.');
+  return body.response.docs.map(toBook).filter(Boolean);
+}
+
 async function itunes(url) {
   const res = await fetch(url);
   if (!res.ok) throw new ApiError(502, '팟캐스트 서버가 응답하지 않아요. 잠시 후 다시 시도해 주세요.');
@@ -132,6 +146,12 @@ async function handle(url, env) {
       if (!q) throw new ApiError(400, '검색어를 입력해 주세요.');
       if (source === 'youtube' && p.get('live') === '1') return list(searchRadio(env, q), 1800); // 방송이 끝날 수 있어 30분만 보관
       return music ? runSource(source, env, use, (a, ctx) => searchSource(a, ctx, q)) : list(searchYouTube(env, q));
+    }
+    case '/api/books': return list(findBooks((p.get('q') || '').trim().slice(0, 60), p.get('lang') || ''), 86400);
+    case '/api/book': { // 화면이 직접 받지 못했을 때만 사용
+      const id = p.get('id') || '';
+      if (!BOOK_ID.test(id)) throw new ApiError(400, '책 주소가 올바르지 않아요.');
+      return list(archiveJson(`https://archive.org/metadata/${id}`).then(toChapters), 86400);
     }
     case '/api/stations':
       try { return { tracks: await findStations((p.get('q') || '').trim().slice(0, 60)), ttl: 3600 }; }
@@ -240,7 +260,7 @@ export default {
     if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
 
     const p = url.searchParams;
-    const norm = ['source', 'q', 'id', 'v', 'list', 'genre', 'time', 'use', 'live', 'a'].filter((k) => p.has(k))
+    const norm = ['source', 'q', 'id', 'v', 'list', 'genre', 'time', 'use', 'live', 'a', 'lang'].filter((k) => p.has(k))
       .map((k) => `${k}=${encodeURIComponent(k === 'q' ? p.get(k).trim().toLowerCase() : p.get(k))}`).join('&');
     const key = new Request(`${url.origin}${url.pathname}?${norm}`);
     const cache = caches.default;

@@ -1,5 +1,5 @@
 // 추천 계산. 서버에 기록을 보내지 않고 이 기기의 좋아요와 재생 기록만 씁니다.
-import { SOURCES, balance, isAdFree, isMusic, uid } from './sources.js';
+import { isSpoken, SOURCES, balance, isAdFree, isMusic, uid } from './sources.js';
 import { tasteWeights } from './taste.js';
 
 const DAY = 864e5;
@@ -19,7 +19,7 @@ export function random(seed) {
 export function tasteOf(likes, history, chosen = null) {
   const want = tasteWeights(chosen), genres = new Map(want.genres), artists = new Map(), heard = new Set();
   const add = (t, w) => {
-    if (t.source === 'podcast') return;
+    if (isSpoken(t)) return;
     if (t.genre) heard.add(t.genre);
     if (t.genre) genres.set(t.genre, (genres.get(t.genre) || 0) + w);
     if (t.artist) artists.set(t.artist, (artists.get(t.artist) || 0) + w);
@@ -35,7 +35,7 @@ export function pick(pool, { taste, recs = {}, now = Date.now(), seed = 1, limit
   const scored = [];
   for (const t of pool) {
     const id = uid(t);
-    if (seen.has(id) || !isAdFree(t) || t.source === 'podcast' || (t.duration && (t.duration < 45 || t.duration > 1200))) continue;
+    if (seen.has(id) || !isAdFree(t) || isSpoken(t) || (t.duration && (t.duration < 45 || t.duration > 1200))) continue;
     seen.add(id);
     const heard = taste.played.get(id);
     if (discover && heard !== undefined) continue;
@@ -85,5 +85,5 @@ export function similarPlan(q, taste, fallback = 'Pop') {
 export function resumeOf({ current, history, podPos = {}, at = 0 }) {
   const track = current || history[0];
   if (!track) return null;
-  return { track, pos: Math.floor((current && at) || (track.source === 'podcast' && podPos[track.id]) || 0), fromHistory: !current };
+  return { track, pos: Math.floor((current && at) || (isSpoken(track) && podPos[track.id]) || 0), fromHistory: !current };
 }

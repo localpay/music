@@ -4,7 +4,7 @@ import { api, countStation, episodes, findShows, findStations, loadSources, refr
 import { findLocal, hasFile } from './local-files.js';
 import { parseYouTubeLink } from './commands.js';
 import { parseVoiceCommand, searchVoiceTracks, findLicensedAlternative, resolveCastTarget, sameReceiver, recognitionText } from './voice.js';
-import { SOURCES, badgeOf, uid, unlabeled } from './sources.js';
+import { isSpoken, SOURCES, badgeOf, uid, unlabeled } from './sources.js';
 import { store } from './storage.js';
 import { browserInfo, castTrackStatus, castControls, chromeIntent, chromeFallback } from './cast-ui.js';
 import { HANDOFF_PREFIX, encodeCastHandoff, decodeCastHandoff, resolveCastHandoff, castHandoffUrl } from './cast-handoff.js';
@@ -44,7 +44,7 @@ function findAlternatives(t, retry = false) {
 }
 const altText = (r) => !r ? '허가된 대체 음원 자동 탐색 중…' : r.insufficient ? '곡 정보가 부족해 동일곡을 대조할 수 없어요.' : r.matches.length ? '동일곡 후보 ' + r.matches.length + '개 · 라이선스 표시 확인' : r.failed ? '일부 소스 응답 없음 · 확인된 후보가 없어요.' : '조건이 일치하는 허가된 대체 음원이 없어요.';
 function paintAlternatives(t) {
-  const box=$('alt-box'),yt=t?.source==='youtube',visible=!!t&&t.source!=='podcast'&&!t.live;
+  const box=$('alt-box'),yt=t?.source==='youtube',visible=!!t&&!isSpoken(t)&&!t.live;
   box.hidden=!visible;
   if(!visible){altKey='';altResult=null;altPending=false;return;}
   $('radio-open').hidden=!P.canRadio(t);$('radio-open').onclick=()=>P.startRadio(current());
@@ -231,7 +231,7 @@ $('now-bg-diagnostic').onclick=playbackDiagnostic;
 function paint() {
   if(isPageHidden())return; // playback/session updates run in player.js even while locked
   updatePlaybackDiagnostic();
-  const t = current(), yt = t?.source === 'youtube', pod = t?.source === 'podcast', open = now();
+  const t = current(), yt = t?.source === 'youtube', pod = isSpoken(t), open = now();
   $('mini').hidden = !t;
   paintCast(t);
   paintAlternatives(t);
@@ -265,7 +265,7 @@ function paint() {
   const lic = $('credit-lic');
   lic.textContent = t.license || '';
   if (t.licenseUrl) lic.href = t.licenseUrl; else lic.removeAttribute('href');
-  $('now-from').textContent = R.room ? '같이 듣는 중' : pod ? '팟캐스트에서 재생' : '재생 중';
+  $('now-from').textContent = R.room ? '같이 듣는 중' : pod ? (t.source === 'book' ? '오디오북 재생' : '팟캐스트에서 재생') : '재생 중';
   $('now-ctx').textContent = R.room ? S.ctx : pod ? t.artist : S.ctx || '재생목록';
   for (const id of ['now-like', 'mini-like']) $(id).setAttribute('aria-pressed', P.liked(t));
   for (const id of ['t-room', 'mini-room']) $(id).setAttribute('aria-pressed', Boolean(R.room));
@@ -304,7 +304,7 @@ function place() {
 addEventListener('resize', place); $('now').addEventListener('scroll', place);
 
 let scrubbing = false;
-function times(p, d) { $('seek').disabled = Boolean(current()?.live); if (current()?.live) { $('cur').textContent = ''; $('dur').textContent = '라이브'; return; } $('cur').textContent = fmt(p); $('dur').textContent = current()?.source === 'podcast' && d ? `-${fmt(d - p)}` : fmt(d); }
+function times(p, d) { $('seek').disabled = Boolean(current()?.live); if (current()?.live) { $('cur').textContent = ''; $('dur').textContent = '라이브'; return; } $('cur').textContent = fmt(p); $('dur').textContent = isSpoken(current()) && d ? `-${fmt(d - p)}` : fmt(d); }
 function tick() {
   const t = current();
   if (!t || scrubbing || isPageHidden()) return;
@@ -378,6 +378,7 @@ async function search(q, source = 'all', play = false) {
     S.recent = [q, ...S.recent.filter((x) => x !== q)].slice(0, 10); keep('recent');
     go(`#/search/${source}/${encodeURIComponent(q)}`);
     if (!play) return;
+    if (source === 'book') return;
     if (source === 'station') { const ts = (await findStations(q)).filter(canStation); if (ts.length) P.playList(ts, 0, '찬양 라디오'); return; }
     if (source === 'radio') { const ts = S.adFree ? [] : await searchRadio(q); if (ts.length) P.playList(ts, 0, `"${q}" 라디오`); return; }
     if (source === 'podcast') { const [p] = await findShows(q); if (p) P.playList(await episodes(p.id), 0, p.title); return; }

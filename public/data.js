@@ -1,6 +1,7 @@
 // 서버(/api)에서 곡과 팟캐스트를 가져오는 곳. 이번 방문 동안은 기억해 두고, 지난 방문의 결과는
 // 약속(promise)의 stale에 담아 화면이 먼저 보여 줄 수 있게 합니다. 음원 파일은 저장하지 않습니다.
 import { cachePut, freshCache, store } from './storage.js';
+import { toChapters } from './books.js';
 import { podcastUrl, toEpisode, toShow, toTopShow } from './podcast.js';
 
 // 이용 방식(개인·비상업 / 상업)을 모든 음악 요청에 붙임
@@ -22,7 +23,7 @@ function once(path, make) {
   if (memo.has(path)) return memo.get(path);
   const p = make().then((d) => {
     p.done = true;
-    if (path.includes('source=jamendo') || path.includes('live=1') || path.startsWith('/api/radio')) return d; // Jamendo는 약관에 따라, 라이브는 방송이 끝날 수 있어, 라디오는 목록이 길어 기기에 보관하지 않음
+    if (path.includes('source=jamendo') || path.includes('live=1') || path.startsWith('/api/radio') || path.startsWith('/api/book?')) return d; // Jamendo는 약관에 따라, 라이브는 방송이 끝날 수 있어, 라디오는 목록이 길어 기기에 보관하지 않음
     box = cachePut(box, path, d);
     if (!store.set('apiCache', box)) { box = {}; store.set('apiCache', box); }
     return d;
@@ -68,6 +69,12 @@ export async function suggestKeywords(q, source='all', signal) {
 }
 export const searchTracks = (source, q) => cached(`/api/search?source=${source}&q=${encodeURIComponent(q)}`, LIMIT[source] && source);
 export const searchRadio = (q) => cached(`/api/search?source=youtube&live=1&q=${encodeURIComponent(q)}`);
+export const findBooks = (q = '', lang = '') => cached(`/api/books?q=${encodeURIComponent(q)}&lang=${lang}`);
+// 성경 전권은 목록이 수 MB라 화면이 Internet Archive에서 직접 받아 정리하고, 막히면 서버를 거침
+export const bookChapters = (id) => once(`/api/book?id=${id}`, async () => {
+  try { const res = await fetch(`https://archive.org/metadata/${id}`, { signal: AbortSignal.timeout(15000) }); const ts = res.ok ? toChapters(await res.json()) : []; if (ts.length) return ts; } catch { /* 서버로 다시 시도 */ }
+  return api(`/api/book?id=${id}`);
+});
 export const findStations = (q = '') => cached(`/api/stations?q=${encodeURIComponent(q)}`);
 const counted = new Set();
 export function countStation(t) { if (counted.has(t.id)) return; counted.add(t.id); api(`/api/station-play?id=${t.id}`).catch(() => {}); }

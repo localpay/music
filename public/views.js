@@ -1,6 +1,7 @@
 // 화면별 내용. 각 함수는 요소 목록을 돌려주고, 재생은 player.js에 맡깁니다.
 import { $, ask, artOf, cover, fmt, h, hash, ib, ic, item, note, pickFiles, saveFile, share, sheet, sky, total } from './ui.js';
-import { episodes, findShows, findStations, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, songRadio, suggestKeywords, topShows, trending, underground } from './data.js';
+import { episodes, bookChapters, findBooks, findShows, findStations, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, songRadio, suggestKeywords, topShows, trending, underground } from './data.js';
+import { LANGS, artOfBook, filterChapters, knownTitle } from './books.js';
 import { youtubeMusicRadio } from './radio.js';
 import { outsideLinks } from './outside.js';
 import { findLocal, forgetFile, hasFile, keptBytes, localTracks, matchLocal, renameFile } from './local-files.js';
@@ -10,7 +11,7 @@ import { searchOutcome } from './search-state.js';
 import { searchBox } from './search-suggest-view.js';
 import { trackAllowedForSuggestion } from './suggestions.js';
 import { USES, licenseOf, allowedFor } from './license.js';
-import { MUSIC, SOURCES, badgeOf, balance, dedupe, dedupeSongs, isAdFree, isMusic, showBadges, uid, unlabeled } from './sources.js';
+import { isSpoken, MUSIC, SOURCES, badgeOf, balance, dedupe, dedupeSongs, isAdFree, isMusic, showBadges, uid, unlabeled } from './sources.js';
 import { MOODS, MOOD_COUNT, PICK_GENRES, makeTaste, shouldOnboard } from './taste.js';
 import { exportPlaylists, importPlaylists, newId, store, freshCache } from './storage.js';
 import * as P from './player.js';
@@ -80,7 +81,7 @@ export function trackMenu(t, extra = []) {
     item('later', '다음 곡으로 추가', () => P.enqueue(t, true)), item('plus', '재생목록 끝에 넣기', () => P.enqueue(t)),
     item('library', '플레이리스트에 담기', () => P.addTo(t)), item('heart', P.liked(t) ? '좋아요 취소' : '좋아요', () => P.like(t)),
     t.artist && t.source === 'audius' && item('search', `${t.artist} 더 듣기`, () => go(`#/artist/audius/${encodeURIComponent(t.artist)}`)),
-    t.source !== 'podcast' && !t.live && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
+    !isSpoken(t) && !t.live && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
     t.source === 'youtube' && matchLocal(t) && item('yt', '내 파일 대신 YouTube 영상으로 재생', () => P.playList([t], 0, 'YouTube', { exact: true })),
     t.source === 'local' && item('edit', '제목과 가수 고치기', () => ask('제목과 가수', [{ label: '제목', value: t.title, max: 100 }, { label: '가수', value: t.artist || '', max: 60, ph: '예: F.I.A' }], '저장', (title, artist) => { Object.assign(t, renameFile(t.id, title, artist)); note('고쳤어요. 검색할 때 이 이름으로 찾아요.'); render(); })),
     t.source === 'youtube' && item('yt', 'YouTube에서 열기', () => window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(t.id), '_blank', 'noopener,noreferrer')),
@@ -315,6 +316,23 @@ const ALTS = {
 const RADIO = ['로파이', '재즈', '찬양', '찬양 피아노', 'CCM', '클래식', '카페 음악', '수면 음악', '기독교 라디오', '라디오 방송'];
 const radioSection = (q, max = 25) => sec('YouTube 라디오', later(() => searchRadio(q), (ts) => (ts.length ? rows(ts.slice(0, max), `"${q}" 라디오`) : empty(`지금 방송 중인 "${q}" 라디오가 없어요. 더 짧은 말로 찾아 보세요.`))));
 
+// 오디오북과 오디오성경
+let bookLang = null; // 고르기 전에는 녹음이 가장 많은 영어. 한국어 검색어는 모든 언어에서 찾음
+const bookCard = (b, sub = b.artist, onclick) => { const c = card(image(b.art), b.title, sub, `#/book/${encodeURIComponent(b.id)}`); if (onclick) c.onclick = onclick; return c; };
+const heard = () => S.books.length > 0 && sec('듣던 책', shelf(S.books.map((b) => bookCard(b, `${b.name}부터 이어 듣기`))));
+const SHOWS = ['오디오성경', '성경 낭독', '성경 통독', '드라마 바이블', '오디오북'];
+function bookSection(q) {
+  const lang = bookLang ?? (/[가-힣]/.test(q) && !knownTitle(q) ? '' : 'en');
+  const langs = h('div', { className: 'seg', role: 'group', 'aria-label': '낭독 언어' }, LANGS.map(([id, name]) => chip(name, () => { bookLang = id; render(); }, { on: lang === id })));
+  const grid = (word) => later(() => findBooks(word, lang), (bs) => (bs.length ? h('div', { className: 'grid' }, bs.map((b) => bookCard(b))) : empty(lang === 'ko' ? '한국어 낭독은 아직 몇 권뿐이에요. 아래 한국어 방송에서 찾아 보세요.' : '맞는 책을 찾지 못했어요. 영어 제목이나 작가 이름으로 찾아 보세요.')), { kind: 'grid' });
+  const korean = sec('한국어 성경·오디오북 방송', h('p', { className: 'meta', textContent: '교회와 방송사가 팟캐스트로 공개한 낭독이에요. 방송에 따라 해설이나 광고가 함께 나올 수 있어요.' }),
+    q ? later(() => findShows(q), (ps) => (ps.length ? shelf(ps.map(showCard)) : empty('맞는 방송이 없어요.')), { kind: 'cards' })
+      : [h('div', { className: 'seg' }, SHOWS.map((x) => chip(x, () => hooks.search(x, 'podcast')))), later(() => findShows('오디오성경'), (ps) => (ps.length ? shelf(ps.map(showCard)) : null), { kind: 'cards' })]);
+  const about = h('p', { className: 'meta', textContent: 'LibriVox 자원봉사자가 저작권이 끝난 책을 읽은 녹음이에요. "요한복음", "천로역정"처럼 한국어로 찾아도 돼요.' });
+  if (q) return [sec('무료 오디오북', about, langs, grid(q)), korean];
+  return [heard(), korean, sec('오디오성경', about, langs, grid('성경')), sec('오디오북', grid(''))].filter(Boolean);
+}
+
 // 인터넷 라디오 방송국. 이 기기가 HLS를 재생할 수 없으면 그 방송은 뺌
 const hls = () => Boolean(document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'));
 export const canStation = (t) => Boolean(t.stream) && (!t.hls || hls());
@@ -381,7 +399,7 @@ function musicSection(q, ids, { all, ctx, onCount }) {
 /* ---------- 화면 ---------- */
 const SITES = { audius: 'https://audius.co', jamendo: 'https://www.jamendo.com', openverse: 'https://openverse.org', archive: 'https://archive.org/details/netlabels', commons: 'https://commons.wikimedia.org/', freesound: 'https://freesound.org/' };
 export const needsTaste = () => shouldOnboard(S);
-export const NAV = { home: 'home', daily: 'home', mix: 'home', find: 'home', artist: 'home', podcast: 'home', search: 'search', similar: 'search', library: 'library', liked: 'library', history: 'library', playlist: 'library', files: 'library', taste: 'library' };
+export const NAV = { home: 'home', daily: 'home', mix: 'home', find: 'home', artist: 'home', podcast: 'home', book: 'search', search: 'search', similar: 'search', library: 'library', liked: 'library', history: 'library', playlist: 'library', files: 'library', taste: 'library' };
 export const VIEWS = {
   home: () => [
     head('웨이브룸', false, chip(R.room ? '같이 듣는 중' : '같이 듣기', P.askHost, { icon: 'people' })),
@@ -421,7 +439,7 @@ export const VIEWS = {
         rows(x.tracks, d.title)] : empty('지금은 추천할 곡이 없어요. 다른 활동을 골라 보세요.', toSearch())))];
   },
   search(source, q) {
-    const kinds = [['all', '전체'], ['local', '내 파일'], ...S.sources.map((id) => [id, SOURCES[id].name]), ['podcast', '팟캐스트'], ...(S.use === 'commercial' ? [] : [['station', '찬양 라디오']]), ...(S.adFree ? [] : [['youtube', 'YouTube']]), ['radio', 'YouTube 라디오']];
+    const kinds = [['all', '전체'], ['local', '내 파일'], ...S.sources.map((id) => [id, SOURCES[id].name]), ['book', '오디오북·성경'], ['podcast', '팟캐스트'], ...(S.use === 'commercial' ? [] : [['station', '찬양 라디오']]), ...(S.adFree ? [] : [['youtube', 'YouTube']]), ['radio', 'YouTube 라디오']];
     if (!kinds.some(([k]) => k === source)) source = 'all';
     const form = searchBox({value:q||'',source,enabled:S.sources,submit:text=>hooks.search(text,source),request:suggestKeywords,getLocal:()=>{
       // 저장된 메타데이터만 읽으며 개인 라이브러리/최근 기록을 서버로 보내지 않음
@@ -435,12 +453,13 @@ export const VIEWS = {
     const autoBg=h('input',{type:'checkbox',role:'switch',checked:S.autoBackground,onchange:()=>{if(!P.setAutoBackground(autoBg.checked)){autoBg.checked=S.autoBackground;note('스피커 또는 같이 듣기 연결을 먼저 해제해 주세요.');}else {note(S.autoBackground?'자동 전환 켜짐 · 화면이 숨겨질 때 오디오로 전환해요.':'자동 전환 꺼짐');render();}}});
     const out = [head('검색'), form, h('label', {className:'switch'}, h('span',{textContent:'백그라운드 자동 전환'}),autoBg), h('label', { className: 'switch' }, h('span', { textContent: '잠금 재생 우선' }), lock), h('label', { className: 'switch' }, h('span', { textContent: '광고 없는 곡만 보기' }), flip),
       h('div', { className: 'seg', role: 'group', 'aria-label': '소스' }, kinds.map(([k, l]) => chip(l, () => go(`#/search/${k}${q ? `/${encodeURIComponent(q)}` : ''}`), { on: k === source })))];
+    if (source === 'book') return [...out, ...bookSection(q)];
     if (source === 'station') return [...out, stationSection(q)];
     if (!q && source === 'radio') return [...out, sec('YouTube 라디오', h('p', { className: 'meta', textContent: '지금 방송 중인 YouTube 라이브 라디오를 찾아요. 분위기, 장르나 방송국 이름으로 검색해 보세요.' }),
       h('div', { className: 'seg' }, RADIO.map((r) => chip(r, () => hooks.search(r, 'radio')))))];
     if (!q) {
       if (S.recent.length) out.push(sec('최근 검색', h('div', { className: 'seg' }, S.recent.map((r) => chip(r, () => hooks.search(r, source))), chip('기록 지우기', () => { S.recent = []; keep('recent'); render(); }, { icon: 'trash' }))));
-      if (S.use !== 'commercial') out.push(h('div', { className: 'next' }, act('play', '24시간 찬양 라디오', '#/search/station')));
+      if (S.use !== 'commercial') out.push(h('div', { className: 'next' }, act('play', '24시간 찬양 라디오', '#/search/station'), act('library', '오디오성경·오디오북', '#/search/book')));
       out.push(sec('둘러보기', h('div', { className: 'grid' }, MIXES.map((m) => mixCard(m)))));
       return out;
     }
@@ -473,6 +492,7 @@ export const VIEWS = {
     // 라디오 검색은 하루 검색 한도를 따로 쓰므로, 라디오를 찾는 말이 아니면 버튼을 눌렀을 때만 찾음
     if (all && !S.adFree) out.push(/라디오|radio/i.test(q) ? radioSection(q, 5) : h('div', { className: 'next' }, act('play', `"${q}" YouTube 라디오 찾기`, `#/search/radio/${encodeURIComponent(q)}`)));
     if (all && S.use !== 'commercial' && /찬양|찬송|ccm|기독|복음|워십|극동|cbs|라디오|radio/i.test(q)) out.push(stationSection(/라디오|radio/i.test(q) ? q.replace(/라디오|radio/gi, ' ').trim() : q, 4));
+    if (all && /성경|성서|오디오북|낭독|복음$|[기서편]$|책/.test(q)) out.push(h('div', { className: 'next' }, act('library', `"${q}" 오디오북·성경에서 찾기`, `#/search/book/${encodeURIComponent(q)}`)));
     if (all || source === 'local') out.push(moreFree(q));
     update();
     return out;
@@ -498,6 +518,28 @@ export const VIEWS = {
   artist(source, name = '') {
     return [hero(cover(name, name), `${name} 믹스`), later(() => searchTracks(S.sources.includes(source) ? source : 'audius', name), (ts) => (ts.length ? [actions(ts, `${name} 믹스`), rows(ts, `${name} 믹스`)] : none(name)))];
   },
+  book(id) {
+    return [later(() => bookChapters(id), (ts) => {
+      if (!ts.length) return [head('오디오북', true), empty('들을 수 있는 장이 없어요.', act('search', '다른 책 찾기', '#/search/book'))];
+      const name = ts[0].artist, art = image(artOfBook(id)), spot = () => ts.findIndex((t) => t.id === S.books.find((b) => b.id === id)?.chapter);
+      art.className = 'pic';
+      // 장이 아주 많은 책은 고른 곳 앞뒤만 재생목록에 담음
+      const play = (t) => { const i = ts.indexOf(t), from = Math.max(0, i - 20); P.playList(ts.slice(from, from + 170), i - from, name); };
+      // 듣는 동안 장이 넘어가면 버튼의 문구도 바꿈
+      const label = h('span', {}), relabel = () => { const i = spot(); label.textContent = i >= 0 ? `${ts[i].title}부터 이어 듣기` : '처음부터 듣기'; };
+      hooks.bookPlayed = relabel; relabel();
+      const list = h('div', {}), more = act('plus', '더 보기', () => { shown += 100; draw(); });
+      let shown = 100, word = '';
+      const draw = () => {
+        const hit = word ? filterChapters(ts, word) : ts;
+        list.replaceChildren(...hit.slice(0, shown).map((t) => row(t, () => play(t), { cls: 'ep', sub: S.podPos[t.id] ? `${fmt(S.podPos[t.id])}부터 이어 듣기` : `${Math.max(1, Math.round(t.duration / 60))}분` })), ...(hit.length ? [] : [empty('맞는 장이 없어요.')]));
+        more.hidden = hit.length <= shown; hooks.paint();
+      };
+      const box = h('input', { type: 'search', className: 'field', placeholder: '장 찾기: 요한복음 3, John 3', 'aria-label': '장 찾기', oninput: () => { word = box.value.trim(); shown = 100; draw(); } });
+      queueMicrotask(draw);
+      return [hero(art, name, `${ts.length}개 · 전체 ${total(ts)} · 퍼블릭 도메인`), h('div', { className: 'next' }, h('button', { className: 'btn alt', type: 'button', onclick: () => play(ts[Math.max(0, spot())]) }, ic('play'), label)), ts.length > 30 && box, list, h('div', { className: 'next' }, more)];
+    })];
+  },
   podcast(id) {
     const info = showInfo?.id === id ? showInfo : null;
     return [later(() => episodes(id), (es) => {
@@ -512,6 +554,7 @@ export const VIEWS = {
       card(cover('likes', '좋아요', { bg: '#3a2f33', fg: '#e3ccd2', art: 'dots' }), '좋아요 한 곡', `${S.likes.length}곡`, '#/liked'),
       card(cover('files', '내 파일', { bg: '#2a2e2b', fg: '#d5dad2', art: 'bars' }), '내 파일', `${localTracks().length}곡`, '#/files'),
       card(cover('history', '최근', { bg: '#2a2e2b', fg: '#a9b0a8', art: 'waves' }), '최근 들은 곡', `${S.history.length}곡`, '#/history'),
+      S.books.length > 0 && card(image(S.books[0].art), '듣던 책', S.books[0].title, `#/book/${encodeURIComponent(S.books[0].id)}`),
       S.playlists.map((p) => card(cover(p.id, p.name), p.name, `${p.tracks.length}곡`, `#/playlist/${p.id}`)))];
   },
   liked: () => [head('좋아요 한 곡', true), S.likes.length ? [count(S.likes), actions(S.likes, '좋아요 한 곡'), rows(S.likes, '좋아요 한 곡')] : empty('하트를 누른 곡이 여기에 모여요.', toDaily(), toSearch())],

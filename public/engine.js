@@ -1,6 +1,6 @@
 // 소리를 내는 부분. 두 재생기(<audio>, 유튜브 공식 플레이어)가 같은 인터페이스를 가집니다.
 //   load(track, 위치, 바로재생) play() pause() seek(초) position() duration() setVolume(0~100) stop()
-import { SOURCES } from './sources.js';
+import { SOURCES, isSpoken } from './sources.js';
 import { fileOf } from './local-files.js';
 import { isPageHidden } from './background.js';
 
@@ -116,7 +116,7 @@ function createYouTube(on) {
 export function createEngine(audioEl, on, cast = null) {
   const players = { audio: createAudio(audioEl, on), youtube: createYouTube(on), cast };
   let track = null, now = null, rate = 1;
-  const applyRate = () => players.audio.setRate(track?.source === 'podcast' ? rate : 1);
+  const applyRate = () => players.audio.setRate(isSpoken(track) ? rate : 1);
   return {
     loaded: () => track,
     prepareYouTube: players.youtube.prepare,

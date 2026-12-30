@@ -33,7 +33,7 @@ export async function syncResting() {
 export const enabledSources = (env, use) => Object.values(ADAPTERS).filter((a) => a.enabled(env, use) && !isResting(a.id)).map((a) => a.id);
 
 // 공식 API에 어떤 앱인지 밝힘. Wikimedia 규칙에 따라 연락할 수 있는 주소를 포함
-export const USER_AGENT = 'WaveRoom/6.8 (https://music.churchoffire.workers.dev/; music player)';
+export const USER_AGENT = 'WaveRoom/6.9 (https://music.churchoffire.workers.dev/; music player)';
 
 // 소스별 분당 호출 제한 (서버 인스턴스마다 따로 셈)
 const used = new Map();
