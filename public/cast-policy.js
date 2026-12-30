@@ -1,4 +1,5 @@
 // Cast는 공개 직접 오디오만 전달한다. 브라우저의 쿠키·인증정보나 파일은 전달하지 않는다.
+import { castFile } from './cast-files.js';
 import { audiusStream } from './track.js';
 const TYPES = {mp3:'audio/mpeg', m4a:'audio/mp4', aac:'audio/aac', ogg:'audio/ogg', oga:'audio/ogg', opus:'audio/ogg', wav:'audio/wav', flac:'audio/flac'};
 const PODCAST_HOSTS = new Set(['media.blubrry.com','traffic.libsyn.com','hwcdn.libsyn.com','traffic.megaphone.fm','cdn.simplecast.com','media.simplecast.com','audio.simplecast.com','feeds.soundcloud.com','media.transistor.fm','d3ctxlq1ktw2nl.cloudfront.net','audio.ausha.co','media.rss.com','media.acast.com','sphinx.acast.com','cdn.podbean.com','mcdn.podbean.com']);
@@ -12,7 +13,8 @@ function secure(value) {
 }
 const archiveHost = h => h === 'archive.org' || /^ia\d+\.us\.archive\.org$/.test(h);
 export function castDescriptor(t) {
-  if (!t || ['youtube','local'].includes(t.source)) return null;
+  if (t?.source === 'local') return castFile(t.id); // 임시 주소에 올린 동안만
+  if (!t || t.source === 'youtube') return null;
   const u = secure(t.stream);
   if (!u) return null;
   const host = u.hostname, path = u.pathname;

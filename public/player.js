@@ -12,6 +12,7 @@ import { createMediaControls, isPageHidden, nextBackgroundIndex, isDirectAudio }
 import { createPlaybackProbe } from './playback-diagnostic.js';
 import { matchAlternatives } from './alternatives.js';
 import { cleanTrack } from './track.js';
+import { canUpload, dropCastFiles, renewCastFile, uploadCastFile } from './cast-files.js';
 import { createCastSender } from './cast-sender.js';
 import { castDescriptor, CAST_UNSUPPORTED, disconnectPlan, nextCastIndex } from './cast-policy.js';
 import { receiverInfo, validFavorite, sameReceiver } from './voice.js';
@@ -30,7 +31,7 @@ export const S = {
   queue: saved?.queue || [], index: saved?.index ?? -1, ctx: saved?.ctx || '', playing: false, want: false, waiting: false, errors: 0,
   shuffle: store.get('shuffle', false), repeat: store.get('repeat', 'off'), volume: store.get('volume', 80), muted: false, rate: store.get('rate', 1),
   adFree: store.get('adFree', true), lockMode: store.get('lockMode',false)===true, autoBackground:store.get('autoBackground',false)===true, likes: store.get('likes', []), history: store.get('history', []), playlists: store.get('playlists', []),
-  podPos: store.get('podPos', {}), books: store.get('books', []), rooms: cleanRooms(store.get('rooms', [])), recent: store.get('recent', []), me: store.get('me', null),
+  podPos: store.get('podPos', {}), books: store.get('books', []), castFiles: store.get('castFilesOk', false), rooms: cleanRooms(store.get('rooms', [])), recent: store.get('recent', []), me: store.get('me', null),
   recs: store.get('recs', {}), daily: store.get('daily', null), weekly: store.get('weekly', null), activity: store.get('activity', null),
   use: store.get('use', 'personal') === 'commercial' ? 'commercial' : 'personal', sources: store.get('sources', ['audius', 'archive', 'commons']),
   taste: readTaste(store.get('taste', null)),
@@ -125,6 +126,7 @@ export const cast = createCastSender({on:{
   disconnected(snapshot, explicit, suppress) {
     const wasRemote=engine.isCast();
     if (wasRemote) engine.stop();
+    if (explicit) dropCastFiles(); // 연결을 직접 끊으면 임시 파일을 바로 지움. 그 밖에는 스피커가 계속 재생 중일 수 있어 3시간 뒤 지워짐
     castLeaving=false;castChoice=null;castRejected=false;pendingCast=null;
     if (localVolume) {Object.assign(S,localVolume);localVolume=null;engine.setVolume(S.volume,S.muted);}
     const plan=disconnectPlan(snapshot,explicit,suppress);
@@ -327,6 +329,20 @@ export function saveFavoriteSpeaker(){
 }
 export function clearFavoriteSpeaker(){S.favoriteSpeaker=null;keep('favoriteSpeaker');notify();note('즐겨 쓰는 스피커를 삭제했어요.');}
 export function cancelCastIntent(){if(pendingCast)pendingCast.cancelled=true;}
+// 내 파일을 스피커로: 처음 한 번 동의를 받아 기억. 다음 두 곡은 미리 올려 끊김을 줄임
+let castUp = null;
+export const castUpload = () => castUp;
+export async function prepareFileCast(t, onProgress) {
+  S.castFiles = true; store.set('castFilesOk', true);
+  await uploadCastFile(t, onProgress);
+  if (cast.status().connected && !R.room && current() === t && !engine.isCast()) start(engine.position(), true);
+}
+function readyNextFile() {
+  const n = S.queue.length, soon = S.repeat === 'one' ? [] : [1, 2].map((d) => S.queue[(S.index + d) % n]);
+  const files = soon.filter((t) => t && S.castFiles && canUpload(t));
+  dropCastFiles([current(), ...files].map((t) => t.id));
+  files.reduce((p, t) => p.then(() => (engine.isCast() ? uploadCastFile(t).catch(() => {}) : null)), Promise.resolve()).then(() => { if (files.length && !cast.status().connected) dropCastFiles(); });
+}
 export function canSendTrack(t){return !!(t&&castDescriptor(t)&&allowedFor(t,S.use));}
 export function requestCastIntent({tracks=null,index=0,ctx='',expected=null,play=false,replaceOriginal=null,allowDiscovery=false}={}){
   if(R.room||castLeaving||castRejected)return Promise.resolve(false);
@@ -396,6 +412,16 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
     if(play&&!isPageHidden())hooks.lockChoice?.(t);
     return;
   }
+  castUp = null;
+  if (!R.room && cast.status().connected && t.source === 'local') renewCastFile(t.id);
+  if (!R.room && cast.status().connected && !castDescriptor(t) && canUpload(t) && allowedFor(t, S.use) && S.castFiles) {
+    // 스피커에 연결된 채 내 파일로 넘어옴: 올린 뒤 같은 곡이면 이어서 보냄
+    engine.stop(); S.waiting = true; hooks.paint();
+    const at = revision;
+    uploadCastFile(t, (p) => { if (at === revision) { castUp = p; hooks.paint(); } }).then(() => { if (at === revision) start(pos, play, auto, direction, exactPosition); },
+      (e) => { if (at === revision) { castUp = null; S.waiting = S.want = false; note(e.message, true); notify(); } });
+    return;
+  }
   if (!R.room && cast.status().connected && (!castDescriptor(t) || !allowedFor(t,S.use))) {
     engine.stop();
     if (!castChoice) {
@@ -406,7 +432,7 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
       if(!cast.disconnect({override:{track:t,position:pos,playing:play}})){castLeaving=false;S.want=false;}
       notify(); return;
     }
-    const i=nextCastIndex(S.queue,S.index,{direction,auto,repeat:S.repeat,shuffle:S.shuffle,canPlay:x=>castDescriptor(x)&&allowedFor(x,S.use)});
+    const i=nextCastIndex(S.queue,S.index,{direction,auto,repeat:S.repeat,shuffle:S.shuffle,canPlay:x=>(castDescriptor(x)||S.castFiles&&canUpload(x))&&allowedFor(x,S.use)});
     if (i<0) { S.want=false; note('이후 스피커로 보낼 수 있는 곡이 없어요.'); notify(); return; }
     S.index=i;return start(0,play,auto,direction);
   }
@@ -428,6 +454,7 @@ function start(pos = 0, play = true, auto = false, direction = 1, exactPosition 
   if(t.source==='youtube')notify();
   else {S.waiting=Boolean(play);hooks.paint();}
   engine.load(t, pos, play, !R.room && cast.status().connected);
+  if (engine.isCast()) readyNextFile();
   if (play && t.source === 'youtube') nudge = setTimeout(() => { if (!S.playing && S.want) note('재생이 안 되면 영상 창을 한 번 눌러 주세요.'); }, 4000);
   checkpoint(true);syncMedia(true);hooks.paint();
 }

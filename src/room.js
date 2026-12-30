@@ -1,5 +1,6 @@
 // 같이 듣기 방 하나 = Durable Object 하나. 규칙(apply)과 연결 관리(Room)를 나눠 둠
 import { cleanTrack, str } from '../public/track.js';
+import { CastFile } from './cast-file.js';
 import { chunks, chunkSize, deviceId, ownerOf, unpack } from '../public/share-files.js';
 export { cleanTrack };
 
@@ -97,6 +98,7 @@ export class Room {
 
   async fetch(request) {
     const { pathname } = new URL(request.url);
+    if (pathname.startsWith('/cast-')) return (this.castFile ||= new CastFile(this.ctx.storage)).handle(request); // 스피커용 임시 파일을 맡은 객체
     if (pathname === '/create') {
       const { code, name, key, pinned } = await request.json();
       if (!this.r) {
@@ -287,6 +289,6 @@ export class Room {
     // 기다림을 풀던 알람일 수 있으므로, 비어 있던 기간이 다 찼을 때만 지움
     if (this.r && !(this.r.idle && Date.now() >= this.r.idle + this.keep() - 60000)) { this.r.idle ||= Date.now(); await this.save(); return this.ctx.storage.setAlarm(this.r.idle + this.keep()); }
     await this.ctx.storage.deleteAll();
-    this.r = undefined;
+    this.r = undefined; this.castFile = undefined;
   }
 }

@@ -603,7 +603,7 @@ export const VIEWS = {
   history: () => [head('최근 들은 곡', true), S.history.length ? rows(S.history, '최근 들은 곡') : empty('아직 들은 곡이 없어요.', toDaily(), toSearch())],
   files() {
     const ts = localTracks(), lost = ts.filter((t) => !hasFile(t.id)).length;
-    return [head('내 파일', true), h('p', { className: 'meta', textContent: `이 기기의 브라우저에만 보관해요. 같이 듣기 방에 담은 파일만 방 사람들에게 전달돼요.${keptBytes() ? ` 지금 ${size(keptBytes())}를 쓰고 있어요.` : ''} 방문 기록과 사이트 데이터를 지우면 함께 지워지니 원본은 따로 보관해 주세요.` }),
+    return [head('내 파일', true), h('p', { className: 'meta', textContent: `이 기기의 브라우저에만 보관해요. 방에 담으면 방 사람들에게 전달되고, 스피커로 들으면 서버에 잠시 올렸다가 지워요.${keptBytes() ? ` 지금 ${size(keptBytes())}를 쓰고 있어요.` : ''} 방문 기록과 사이트 데이터를 지우면 함께 지워지니 원본은 따로 보관해 주세요.` }),
       lost > 0 && h('p', { className: 'warn', textContent: `${lost}곡은 이 기기에 보관되어 있지 않아요. 같은 파일을 한 번만 다시 고르면 계속 들을 수 있어요.` }),
       h('div', { className: 'acts' }, h('button', { className: 'btn', type: 'button', textContent: '파일 고르기', onclick: () => P.chooseFiles(!ts.length) }), h('span', { className: 'sp' }), ts.length > lost && [shuffleBtn(), h('button', { className: 'big', type: 'button', 'aria-label': '모두 재생', onclick: () => P.playAll(ts.filter((t) => hasFile(t.id)), '내 파일') }, ic('play'))]),
       ts.length ? rows(ts, '내 파일', (t) => ({ extra: () => [item('trash', '기기에서 지우기', async () => { await forgetFile(t.id); render(); })] })) : empty('아직 추가한 파일이 없어요. 위의 파일 고르기를 눌러 주세요.')];

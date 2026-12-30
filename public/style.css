@@ -307,6 +307,7 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 .cast-diagnostic h3{margin:8px 0 0}
 .cast-diagnostic p{margin:0;line-height:1.5}
 .cast-diag-card{border:1px solid #ffffff20;border-radius:14px;padding:14px;display:grid;gap:8px}
+.cast-file .btn{width:100%}.cast-file .cast-diag-line{margin:10px 0 14px;font-weight:400}
 .cast-diag-line{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
 .cast-diag-error{color:#ffba9f}
 .cast-diag-link:not(.btn){display:block;color:var(--ink);text-decoration:underline;overflow-wrap:anywhere;padding-block:4px;line-height:1.45}

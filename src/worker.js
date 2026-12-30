@@ -5,6 +5,7 @@ import { ADAPTERS, SourceError, USER_AGENT, enabledSources, runSource, searchSou
 import { canSuggestRemote, metadataSuggestions, suggestionSources } from '../public/suggestions.js';
 import { bookQuery, toBook, toChapters, BOOK_ID } from '../public/books.js';
 import { countPlay, findStations } from './stations.js';
+import { castRoute } from './cast-file.js';
 import { mixRadio, radioQueries } from '../public/radio.js';
 import { newCode, CODE } from './room.js';
 export { Room } from './room.js';
@@ -226,7 +227,7 @@ export function limited(kind, ip, now = Date.now()) {
   const k = `${kind}|${ip}`, h = hits.get(k);
   if (!h || now > h.until) { hits.set(k, { n: 1, until: now + 60000 }); return false; }
   h.n += 1;
-  return h.n > (kind === 'room' ? 6 : kind === 'manage' ? 20 : kind === 'suggest' ? 30 : 240);
+  return h.n > (kind === 'room' ? 6 : kind === 'manage' || kind === 'castnew' ? 20 : kind === 'suggest' ? 30 : 240);
 }
 const tooMany = () => json({ error: '요청이 너무 많아요. 1분 뒤에 다시 시도해 주세요.' }, 429);
 
@@ -257,11 +258,14 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    // 스피커는 다른 사이트처럼 접속하므로, 임시 파일 읽기만 출처 검사 앞에서 처리
+    if (/^\/api\/cast-file\/[0-9a-f]{32}\.\w+$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)) return limited('castget', request.headers.get('cf-connecting-ip')) ? tooMany() : castRoute(request, url, env);
     // 다른 사이트가 내 검색 한도를 쓰지 못하게 막음
     const site = request.headers.get('sec-fetch-site');
     if (site && site !== 'same-origin') return json({ error: '허용되지 않은 요청이에요.' }, 403);
     if (limited('api', request.headers.get('cf-connecting-ip'))) return tooMany();
     if (url.pathname === '/api/suggestions' && limited('suggest', request.headers.get('cf-connecting-ip'))) return tooMany();
+    if (/^\/api\/cast-file(\/|$)/.test(url.pathname)) return request.method === 'POST' && limited('castnew', request.headers.get('cf-connecting-ip')) ? tooMany() : castRoute(request, url, env);
     if (/^\/api\/room(\/|$)/.test(url.pathname)) return rooms(request, url, env);
     if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
 

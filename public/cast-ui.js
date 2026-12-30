@@ -1,5 +1,6 @@
 // Cast transport eligibility and browser discovery are independent. A help button
 // stays interactive even when an honest connection attempt is not possible.
+import { canUpload } from './cast-files.js';
 import { castDescriptor } from './cast-policy.js';
 import { allowedFor } from './license.js';
 
@@ -15,7 +16,8 @@ export function browserInfo(nav={}, standalone=false){
 export function castTrackStatus(t,use='personal'){
   if(!t)return {ok:false,code:'empty',reason:'먼저 재생할 곡을 선택해 주세요.'};
   if(t.source==='youtube')return {ok:false,code:'youtube',reason:'현재 곡은 YouTube 공식 영상입니다. WaveRoom에서 오디오를 별도로 Cast할 수 없어요. 공개 오디오로 바꾸거나 블루투스로 들으세요.'};
-  if(t.source==='local')return {ok:false,code:'local',reason:'기기에 저장된 파일은 Cast 스피커가 직접 열 수 없어요. 블루투스로 들으세요.'};
+  if(t.source==='local')return castDescriptor(t)?{ok:true,code:'local',reason:'스피커로 보낼 준비가 됐어요.'}:
+    {ok:false,code:'local',reason:canUpload(t)?'내 파일은 스피커가 열 수 있게 잠시 올린 뒤 들을 수 있어요. 아래 버튼을 눌러 주세요.':'이 파일은 스피커로 보낼 수 없어요. 40MB 이하의 mp3, m4a, ogg, wav 파일인지 확인하거나 블루투스로 들으세요.'};
   if(!allowedFor(t,use))return {ok:false,code:'license',reason:'현재 이용 모드에서 허용되지 않는 음원이에요.'};
   if(!castDescriptor(t))return {ok:false,code:t.source==='podcast'?'podcast':'url',reason:t.source==='podcast'?'이 팟캐스트의 공개 오디오 주소 또는 형식은 현재 Cast 지원 범위에 포함되지 않아요. 블루투스나 다른 곡을 이용해 주세요.':'현재 곡의 공개 HTTPS 오디오 주소 또는 형식이 Cast 허용 조건을 충족하지 않아요.'};
   return {ok:true,code:'audio',reason:'직접 전송 가능한 공개 오디오'};
