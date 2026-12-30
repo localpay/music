@@ -7,7 +7,7 @@ export const CODE = /^[2-9A-HJ-NP-Z]{6}$/;
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((n) => ALPHABET[n % 32]).join('');
 
-const MAX_TRACKS = 100, MAX_MEMBERS = 20, DAY = 864e5, KEEP = 7 * DAY; // 모두 나간 방을 남겨 두는 기간
+const MAX_TRACKS = 100, MAX_MEMBERS = 20, DAY = 864e5, KEEP = 7 * DAY, KEEP_PINNED = 365 * DAY; // 모두 나간 방을 남겨 두는 기간. 고정 방은 1년 동안 아무도 안 들어오면 정리
 const HOLD = 25000, CACHE = 32 * 1024 * 1024; // 모두 받을 때까지 기다리는 시간, 메모리에 잠깐 두는 조각의 합
 export const emptyRoom = (code, name) => ({ code, name: str(name, 24).trim() || '함께 듣는 방', repeat: 'off', queue: [], cur: null, playing: false, pos: 0, at: 0, seq: 0, n: 0 });
 export const livePos = (r, now) => (r.playing ? r.pos + (now - r.at) / 1000 : r.pos);
@@ -97,12 +97,17 @@ export class Room {
   async fetch(request) {
     const { pathname } = new URL(request.url);
     if (pathname === '/create') {
-      const { code, name } = await request.json();
-      if (!this.r) { this.r = emptyRoom(code, name); await this.save(); await this.ctx.storage.setAlarm(Date.now() + KEEP); }
+      const { code, name, key, pinned } = await request.json();
+      if (!this.r) {
+        const owner = await this.device(key);
+        this.r = { ...emptyRoom(code, name), ...(owner ? { owner, pinned: pinned === true } : {}) };
+        await this.save(); await this.ctx.storage.setAlarm(Date.now() + this.keep());
+      }
       return Response.json({ ok: true });
     }
     if (!this.r) return Response.json({ error: '없거나 끝난 방이에요. 코드를 다시 확인해 주세요.' }, { status: 404 });
-    if (pathname === '/info') return Response.json({ code: this.r.code, name: this.r.name, count: this.sockets().length, playing: this.r.playing, title: this.r.queue.find((q) => q.key === this.r.cur)?.track.title || '' });
+    if (pathname === '/manage') return this.manage(await request.json().catch(() => ({})));
+    if (pathname === '/info') return Response.json({ code: this.r.code, name: this.r.name, pinned: Boolean(this.r.pinned), count: this.sockets().length, playing: this.r.playing, title: this.r.queue.find((q) => q.key === this.r.cur)?.track.title || '' });
     if (request.headers.get('upgrade') !== 'websocket') return new Response(null, { status: 426 });
     if (this.ctx.getWebSockets().length >= MAX_MEMBERS) return Response.json({ error: '방이 가득 찼어요.' }, { status: 409 });
     const [client, server] = Object.values(new WebSocketPair());
@@ -110,12 +115,32 @@ export class Room {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  keep() { return this.r?.pinned ? KEEP_PINNED : KEEP; }
+  async device(key) { const k = str(key, 64); return k.length >= 32 ? deviceId(k) : ''; }
+  // 고정, 이름 바꾸기, 방 없애기: 만든 기기에서만. 주인 기록이 없는 예전 방은 처음 관리하는 기기가 주인이 됨
+  async manage({ key, action, name, pinned }) {
+    const dev = await this.device(key), r = this.r, no = (error, status) => Response.json({ error }, { status });
+    if (!dev || (r.owner && r.owner !== dev)) return no('방을 만든 기기에서만 바꿀 수 있어요.', 403);
+    if (action === 'close') {
+      for (const w of this.ctx.getWebSockets()) try { w.close(4001, 'closed'); } catch { /* 이미 닫힘 */ }
+      clearTimeout(this.timer); this.cache.clear(); this.cached = 0; this.r = undefined;
+      await this.ctx.storage.deleteAlarm?.(); await this.ctx.storage.deleteAll();
+      return Response.json({ ok: true });
+    }
+    if (action === 'pin') r.pinned = pinned === true;
+    else if (action === 'rename' && str(name, 24).trim()) r.name = str(name, 24).trim();
+    else return no('허용되지 않은 요청이에요.', 400);
+    r.owner = dev;
+    await this.save(); await this.ctx.storage.setAlarm(Date.now() + this.keep());
+    this.broadcast();
+    return Response.json({ name: r.name, pinned: Boolean(r.pinned) });
+  }
   save() { return this.ctx.storage.put('room', this.r); }
 
   broadcast(except) {
     const all = this.ctx.getWebSockets().filter((w) => w !== except);
     const members = all.map((w) => w.deserializeAttachment()).filter(Boolean);
-    const { at, n, ...r } = this.r;
+    const { at, n, owner, ...r } = this.r;
     const msg = JSON.stringify({ ...r, pos: livePos(this.r, Date.now()), members });
     for (const w of all) if (w.deserializeAttachment()) try { w.send(msg); } catch { /* 끊긴 연결 */ }
     return members.length;
@@ -242,10 +267,10 @@ export class Room {
     }
     if (this.broadcast(ws)) return;
     this.r.wait = null; clearTimeout(this.timer); this.cache.clear(); this.cached = 0; this.asking.clear();
-    const now = Date.now(); // 모두 나가면 멈추고 일주일 뒤 정리
+    const now = Date.now(); // 모두 나가면 멈추고 일주일(고정 방은 1년) 뒤 정리
     Object.assign(this.r, { pos: livePos(this.r, now), playing: false, at: now });
     await this.save();
-    await this.ctx.storage.setAlarm(now + KEEP);
+    await this.ctx.storage.setAlarm(now + this.keep());
   }
   async alarm() {
     if (this.ctx.getWebSockets().length) return this.ctx.storage.setAlarm(Date.now() + DAY);

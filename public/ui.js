@@ -25,6 +25,7 @@ const ICONS = {
   down2: `<path d="M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/>`, up: `<path d="M12 16V5M7.500 9 12 4.500 16.500 9M5 20h14"/>`, refresh: `<path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L20 9.500M20 4.500v5h-5"/>`, info: `<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5M12 7.800v.1"/>`,
   home: `<path d="M4 11l8-7 8 7v9h-5.500v-5.500h-5V20H4z"/>`, search: `<circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/>`,
   library: `<path d="M5 4v16M10 4v16M15 4.500l4.500 15"/>`, plus: `<path d="M12 5v14M5 12h14"/>`,
+  pin: `<path d="M9 4h6l-1 6 3.500 3.500h-11L10 10zM12 13.500V20"/>`,
   mic: `<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>`,
   play: `<path ${F} d="M8 5.500v13l10.500-6.500z"/>`, pause: `<path d="M8.500 6v12M15.500 6v12" stroke-width="3.400"/>`,
   next: `<path ${F} d="M6 6v12l9-6z"/><path d="M18 6v12"/>`, prev: `<path ${F} d="M18 6v12l-9-6z"/><path d="M6 6v12"/>`,

@@ -226,7 +226,7 @@ export function limited(kind, ip, now = Date.now()) {
   const k = `${kind}|${ip}`, h = hits.get(k);
   if (!h || now > h.until) { hits.set(k, { n: 1, until: now + 60000 }); return false; }
   h.n += 1;
-  return h.n > (kind === 'room' ? 6 : kind === 'suggest' ? 30 : 240);
+  return h.n > (kind === 'room' ? 6 : kind === 'manage' ? 20 : kind === 'suggest' ? 30 : 240);
 }
 const tooMany = () => json({ error: '요청이 너무 많아요. 1분 뒤에 다시 시도해 주세요.' }, 429);
 
@@ -235,11 +235,17 @@ async function rooms(request, url, env) {
   if (url.pathname === '/api/room' && request.method === 'POST') {
     if (limited('room', request.headers.get('cf-connecting-ip'))) return tooMany();
     const code = newCode();
-    const { name } = await request.json().catch(() => ({}));
-    await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/create', { method: 'POST', body: JSON.stringify({ code, name }) });
+    const { name, key, pinned } = await request.json().catch(() => ({}));
+    await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch('https://room/create', { method: 'POST', body: JSON.stringify({ code, name, key, pinned: pinned === true }) });
     return json({ code });
   }
   const m = url.pathname.match(/^\/api\/room\/([A-Z0-9]+)(\/ws)?$/);
+  if (m && !m[2] && CODE.test(m[1]) && request.method === 'POST') { // 만든 사람의 방 관리
+    if (limited('manage', request.headers.get('cf-connecting-ip'))) return tooMany();
+    const body = await request.text();
+    if (body.length > 500) return json({ error: '허용되지 않은 요청이에요.' }, 400);
+    return env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch('https://room/manage', { method: 'POST', body });
+  }
   if (!m || !CODE.test(m[1]) || request.method !== 'GET') return json({ error: '방 코드를 다시 확인해 주세요.' }, 404);
   const room = env.ROOMS.get(env.ROOMS.idFromName(m[1]));
   if (!m[2]) return room.fetch('https://room/info');

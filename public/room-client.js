@@ -28,6 +28,7 @@ export function connectRoom(code, me, { onState, onEvent, onStatus, onFile, onCh
       if (s !== ws) return;
       clearInterval(ping);
       if (closed) return;
+      if (e.code === 4001) { closed = true; onStatus('closed'); return; }
       if (e.code === 1008) { closed = true; onStatus('kicked'); return; }
       tries += 1;
       if (tries > 8) { onStatus('lost'); return; }

@@ -20,5 +20,5 @@ test('방: 만든 뒤 일주일 보관하고, 상태에는 사람 수와 곡 이
   const room = new Room(ctx); await null;
   await room.fetch(new Request('https://room/create', { method: 'POST', body: JSON.stringify({ code: 'ABCDEF', name: '방' }) }));
   assert.ok(Math.abs(alarms[0] - Date.now() - 7 * 864e5) < 5000);
-  assert.deepEqual(await (await room.fetch(new Request('https://room/info'))).json(), { code: 'ABCDEF', name: '방', count: 1, playing: false, title: '' });
+  assert.deepEqual(await (await room.fetch(new Request('https://room/info'))).json(), { code: 'ABCDEF', name: '방', pinned: false, count: 1, playing: false, title: '' });
 });

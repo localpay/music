@@ -702,7 +702,8 @@ export function fileNote(t) {
 function applyRoom(r, delay) {
   const first = !R.state;
   R.state = r;
-  if (first || S.rooms[0]?.name !== r.name) { S.rooms = rememberRoom(S.rooms, { code: r.code, name: r.name }); keep('rooms'); }
+  const noted = S.rooms.find((x) => x.code === r.code), pinned = Boolean(r.pinned);
+  if (first || noted?.name !== r.name || noted?.pinned !== pinned) { S.rooms = rememberRoom(S.rooms, { code: r.code, name: r.name, pinned }); keep('rooms'); if (hooks.route().name === 'library') hooks.render(); }
   base = { pos: r.pos + (r.playing ? delay : 0), playing: r.playing, at: performance.now() };
   S.queue = r.queue.map((q) => ({ ...q.track, key: q.key, by: q.by }));
   S.index = r.queue.findIndex((q) => q.key === r.cur);
@@ -737,7 +738,7 @@ setInterval(() => {
   if (a.seek && performance.now() - lastFix > 15000) { lastFix = performance.now(); engine.nudge(1); engine.seek(e); } else if (a.rate) engine.nudge(a.rate);
 }, 5000);
 
-export function enterRoom(code, { name = '', mine = false } = {}) {
+export function enterRoom(code, { name = '', mine = false, pinned } = {}) {
   revision++;
   if(cast.status().connected){castLeaving=true;if(!cast.disconnect({suppress:true})){castLeaving=false;return;} }
   leaveRoom(true);
@@ -746,7 +747,7 @@ export function enterRoom(code, { name = '', mine = false } = {}) {
   engine.stop(); engine.setRate(1);
   R.status = 'retry';
   store.set('lastRoom', { code, at: Date.now() });
-  S.rooms = rememberRoom(S.rooms, { code, name, mine }); keep('rooms');
+  S.rooms = rememberRoom(S.rooms, { code, name, mine, pinned }); keep('rooms');
   R.room = connectRoom(code, { ...S.me, key: secret }, {
     onFile(m) { if (m.t === 'get') files?.give(m); else if (current()?.id === m.id && !sharedBlob(m.id)) note('파일 주인이 방에 없어 받을 수 없어요.', true); },
     onChunk: (b) => files?.chunk(b),
@@ -756,6 +757,7 @@ export function enterRoom(code, { name = '', mine = false } = {}) {
       if (R.status === s) return;
       R.status = s;
       if (s === 'lost') note('방과 연결이 끊겼어요. 재생목록 화면에서 다시 연결해 주세요.', true);
+      if (s === 'closed') { const { code: gone, name } = { code: R.room.code, name: R.state?.name }; leaveRoom(true); dropRoom(gone); note(`"${name || '방'}"이 없어졌어요.`); hooks.go('#/library'); return; }
       if (s === 'kicked') { leaveRoom(true); note('요청이 너무 많아 방에서 나왔어요. 잠시 후 다시 참여해 주세요.', true); }
       if (hooks.route().name === 'queue') hooks.render();
     },
@@ -778,20 +780,31 @@ export function leaveRoom(silent) {
   if (!silent) { store.set('lastRoom', null); note('방에서 나왔어요. 내 라이브러리에서 다시 들어갈 수 있어요.'); }
   notify(); hooks.render();
 }
-async function hostRoom(name, tracks) {
+async function hostRoom(name, tracks, pinned = false) {
   const carry = await forRoom(tracks || S.queue.slice(Math.max(0, S.index), Math.max(0, S.index) + 50));
   if (tracks && !carry.length) return;
   try {
-    const { code } = await api('/api/room', { method: 'POST', body: JSON.stringify({ name }) });
-    enterRoom(code, { name, mine: true });
+    const { code } = await api('/api/room', { method: 'POST', body: JSON.stringify({ name, key: secret, pinned }) });
+    enterRoom(code, { name, mine: true, pinned });
     if (carry.length) { const wait = setInterval(() => { if (R.state) { clearInterval(wait); R.room.send({ t: 'add', tracks: carry }); } }, 100); setTimeout(() => clearInterval(wait), 8000); }
     if (tracks) sheet('방이 열렸어요', h('p', { textContent: '초대 링크를 받은 사람은 앱 설치 없이 바로 같이 들을 수 있어요.' }), item('share', '초대 링크 보내기', invite));
   } catch (e) { note(e.message, true); }
 }
 async function joinRoom(code) {
-  try { const { name } = await api(`/api/room/${code}`); enterRoom(code, { name }); }
+  try { const { name, pinned } = await api(`/api/room/${code}`); enterRoom(code, { name, pinned: Boolean(pinned) }); }
   catch (e) { if (e.status === 404 && S.rooms.some((r) => r.code === code)) { dropRoom(code); hooks.render(); } note(e.message, true); }
 }
+// 내가 만든 방 관리
+export async function manageRoom(code, change) {
+  try {
+    const res = await api(`/api/room/${code}`, { method: 'POST', body: JSON.stringify({ key: secret, ...change }) });
+    if (change.action === 'close') { if (R.room?.code !== code) { dropRoom(code); note('방을 없앴어요.'); hooks.render(); } return; }
+    S.rooms = cleanRooms(S.rooms.map((r) => (r.code === code ? { ...r, name: res.name, pinned: res.pinned } : r))); keep('rooms');
+    note(change.action === 'rename' ? '방 이름을 바꿨어요.' : res.pinned ? '고정 방으로 바꿨어요. 모두 나가도 없어지지 않아요.' : '고정을 풀었어요. 모두 나가고 일주일이 지나면 없어져요.');
+    hooks.render();
+  } catch (e) { note(e.message, true); }
+}
+export const pinnedRoom = () => ask('고정 방 만들기', [nick(), { label: '방 이름', max: 24, ph: '예: 구역 모임' }], '고정 방 만들기', (n, room) => { setMe(n); hostRoom(room, null, true); }, '모두 나가도 없어지지 않고, 초대 링크와 담아 둔 곡이 그대로 남는 방이에요.');
 export function dropRoom(code) { S.rooms = S.rooms.filter((r) => r.code !== code); keep('rooms'); }
 // 목록에서 들어가기. 이름을 정한 적이 없으면 먼저 물어봄
 export const openRoom = (code) => (R.room?.code === code ? hooks.go('#/queue') : S.me?.name ? joinRoom(code) : askJoin(code));

@@ -414,14 +414,21 @@ export const needsTaste = () => shouldOnboard(S);
 export const NAV = { home: 'home', daily: 'home', mix: 'home', find: 'home', artist: 'home', podcast: 'home', book: 'search', search: 'search', similar: 'search', library: 'library', liked: 'library', history: 'library', playlist: 'library', files: 'library', taste: 'library' };
 // 같이 듣기 방: 저장된 목록을 바로 보여 주고, 방마다 지금 상태를 확인해 채움. 끝난 방은 목록에서 뺌
 let allRooms = false;
+function roomMenu(r, here) {
+  sheet(r.name, h('p', { textContent: `방 코드 ${r.code}${r.pinned ? ' · 고정 방' : ''}` }), item('people', here ? '방 열기' : '들어가기', () => P.openRoom(r.code)), item('share', '초대 링크 보내기', () => P.inviteTo(r)),
+    r.mine && item('pin', r.pinned ? '고정 풀기' : '고정 방으로 바꾸기', () => P.manageRoom(r.code, { action: 'pin', pinned: !r.pinned })),
+    r.mine && item('edit', '방 이름 바꾸기', () => ask('방 이름 바꾸기', [{ label: '방 이름', value: r.name, max: 24 }], '저장', (name) => P.manageRoom(r.code, { action: 'rename', name }))),
+    here && item('back', '방에서 나가기', () => P.leaveRoom()),
+    !here && !(r.mine && r.pinned) && item('trash', '목록에서 지우기', () => { P.dropRoom(r.code); note('목록에서 지웠어요. 방은 그대로 있어서 코드나 초대 링크로 다시 들어갈 수 있어요.'); render(); }),
+    r.mine && item('trash', '방 없애기', () => sheet(`"${r.name}"을 없앨까요?`, h('p', { textContent: '들어와 있는 사람은 모두 나가게 되고, 담아 둔 곡 목록과 초대 링크도 사라져요. 되돌릴 수 없어요.' }), item('trash', '방 없애기', () => P.manageRoom(r.code, { action: 'close' })))));
+}
 function roomRow(r) {
   const here = R.room?.code === r.code, sub = h('small', { textContent: roomText(r, null, here) });
   const el = h('div', { className: `row${here ? ' on' : ''}`, 'data-room': r.code },
-    h('button', { className: 'hit', type: 'button', onclick: () => P.openRoom(r.code) }, h('i', { className: 'roomic' }, ic('people')), h('span', {}, h('b', { textContent: r.name }), sub)),
+    h('button', { className: 'hit', type: 'button', onclick: () => P.openRoom(r.code) }, h('i', { className: 'roomic' }, ic(r.pinned ? 'pin' : 'people')), h('span', {}, h('b', { textContent: r.name }), sub)),
     ib('share', `${r.name} 초대 링크 보내기`, () => P.inviteTo(r)),
-    ib('more', `${r.name} 더 보기`, () => sheet(r.name, h('p', { textContent: `방 코드 ${r.code}` }), item('people', here ? '방 열기' : '들어가기', () => P.openRoom(r.code)), item('share', '초대 링크 보내기', () => P.inviteTo(r)),
-      here ? item('back', '방에서 나가기', () => P.leaveRoom()) : item('trash', '목록에서 지우기', () => { P.dropRoom(r.code); note('목록에서 지웠어요. 방은 그대로 있어서 코드나 초대 링크로 다시 들어갈 수 있어요.'); render(); }))));
-  if (!here) api(`/api/room/${r.code}`).then((info) => { sub.textContent = roomText(r, info); }, (e) => {
+    ib('more', `${r.name} 더 보기`, () => roomMenu(r, here)));
+  if (!here) api(`/api/room/${r.code}`).then((info) => { Object.assign(r, { pinned: Boolean(info.pinned), name: info.name || r.name }); el.querySelector('b').textContent = r.name; keep('rooms'); sub.textContent = roomText(r, info); }, (e) => {
     if (e.status === 404) { P.dropRoom(r.code); el.remove(); } else sub.textContent = roomText(r, { failed: true });
   });
   return el;
@@ -430,7 +437,7 @@ function roomList() {
   const show = allRooms ? S.rooms : S.rooms.slice(0, 4), left = S.rooms.length - show.length;
   const box = sec('같이 듣기 방',
     show.length ? show.map(roomRow) : h('p', { className: 'meta', textContent: '내가 만든 방과 초대받아 들어간 방이 여기에 모여요.' }),
-    h('div', { className: 'next' }, left > 0 && chip(`방 ${left}개 더 보기`, () => { allRooms = true; render(); }), chip('새 방 만들기', () => (R.room ? note('지금 있는 방에서 나간 뒤 만들 수 있어요.') : P.newRoom()), { icon: 'plus' }), chip('코드로 참여', () => P.askJoin(), { icon: 'link' })));
+    h('div', { className: 'next' }, left > 0 && chip(`방 ${left}개 더 보기`, () => { allRooms = true; render(); }), chip('새 방 만들기', () => (R.room ? note('지금 있는 방에서 나간 뒤 만들 수 있어요.') : P.newRoom()), { icon: 'plus' }), chip('고정 방 만들기', () => (R.room ? note('지금 있는 방에서 나간 뒤 만들 수 있어요.') : P.pinnedRoom()), { icon: 'pin' }), chip('코드로 참여', () => P.askJoin(), { icon: 'link' })));
   box.classList.add('rooms');
   return box;
 }
