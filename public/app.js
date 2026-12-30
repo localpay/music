@@ -692,7 +692,7 @@ Object.assign(hooks, { paint, render, go, route, search, radio: radioTracks, sta
 $('dlg').onclick = (e) => { if (e.target === $('dlg')) $('dlg').close(); };
 $('create').onclick = () => {
   const old = P.lastRoom();
-  sheet('만들기', item('library', '새 플레이리스트', () => P.newPlaylist()), item('file', '내 파일 추가', () => P.chooseFiles()), item('people', R.room ? '듣고 있는 방 열기' : '같이 듣기 시작', P.askHost), !R.room && item('link', '코드로 참여', () => P.askJoin()), old && item('refresh', `듣던 방 다시 들어가기 (${old})`, () => P.askJoin(old)));
+  sheet('만들기', item('library', '새 플레이리스트', () => P.newPlaylist()), item('file', '내 파일 추가', () => P.chooseFiles()), item('people', R.room ? '듣고 있는 방 열기' : '같이 듣기 시작', P.askHost), !R.room && item('link', '코드로 참여', () => P.askJoin()), old && item('refresh', '듣던 방 다시 들어가기', () => P.openRoom(old)));
 };
 $('mini-open').onclick = () => go('#/now');
 $('now-close').onclick = () => history.back();

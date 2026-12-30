@@ -7,7 +7,7 @@ export const CODE = /^[2-9A-HJ-NP-Z]{6}$/;
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((n) => ALPHABET[n % 32]).join('');
 
-const MAX_TRACKS = 100, MAX_MEMBERS = 20, DAY = 864e5;
+const MAX_TRACKS = 100, MAX_MEMBERS = 20, DAY = 864e5, KEEP = 7 * DAY; // 모두 나간 방을 남겨 두는 기간
 const HOLD = 25000, CACHE = 32 * 1024 * 1024; // 모두 받을 때까지 기다리는 시간, 메모리에 잠깐 두는 조각의 합
 export const emptyRoom = (code, name) => ({ code, name: str(name, 24).trim() || '함께 듣는 방', repeat: 'off', queue: [], cur: null, playing: false, pos: 0, at: 0, seq: 0, n: 0 });
 export const livePos = (r, now) => (r.playing ? r.pos + (now - r.at) / 1000 : r.pos);
@@ -98,11 +98,11 @@ export class Room {
     const { pathname } = new URL(request.url);
     if (pathname === '/create') {
       const { code, name } = await request.json();
-      if (!this.r) { this.r = emptyRoom(code, name); await this.save(); await this.ctx.storage.setAlarm(Date.now() + DAY); }
+      if (!this.r) { this.r = emptyRoom(code, name); await this.save(); await this.ctx.storage.setAlarm(Date.now() + KEEP); }
       return Response.json({ ok: true });
     }
     if (!this.r) return Response.json({ error: '없거나 끝난 방이에요. 코드를 다시 확인해 주세요.' }, { status: 404 });
-    if (pathname === '/info') return Response.json({ code: this.r.code, name: this.r.name });
+    if (pathname === '/info') return Response.json({ code: this.r.code, name: this.r.name, count: this.sockets().length, playing: this.r.playing, title: this.r.queue.find((q) => q.key === this.r.cur)?.track.title || '' });
     if (request.headers.get('upgrade') !== 'websocket') return new Response(null, { status: 426 });
     if (this.ctx.getWebSockets().length >= MAX_MEMBERS) return Response.json({ error: '방이 가득 찼어요.' }, { status: 409 });
     const [client, server] = Object.values(new WebSocketPair());
@@ -242,10 +242,10 @@ export class Room {
     }
     if (this.broadcast(ws)) return;
     this.r.wait = null; clearTimeout(this.timer); this.cache.clear(); this.cached = 0; this.asking.clear();
-    const now = Date.now(); // 모두 나가면 멈추고 하루 뒤 정리
+    const now = Date.now(); // 모두 나가면 멈추고 일주일 뒤 정리
     Object.assign(this.r, { pos: livePos(this.r, now), playing: false, at: now });
     await this.save();
-    await this.ctx.storage.setAlarm(now + DAY);
+    await this.ctx.storage.setAlarm(now + KEEP);
   }
   async alarm() {
     if (this.ctx.getWebSockets().length) return this.ctx.storage.setAlarm(Date.now() + DAY);

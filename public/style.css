@@ -396,3 +396,7 @@ body.ytmusic.choosing.has .setup .bar{bottom:calc(116px + var(--safe))}
 @keyframes viz-ring{from{transform:scale(.24);opacity:.95}to{transform:scale(1.35);opacity:0}}
 @media(max-width:420px){#mini .viz{width:36px;height:36px}}
 @media(prefers-reduced-motion:reduce){.viz .ring circle:nth-child(2){transform:scale(.8)}.viz .ring circle:nth-child(3){transform:scale(.6)}.viz .ring circle:nth-child(4){transform:scale(.4)}}
+
+.roomic{width:52px;height:52px;border-radius:12px;display:grid;place-items:center;flex:none;background:#20343b;color:#8fe3d3}
+.row.on .roomic{background:#3a3d18;color:var(--hot)}
+.rooms{margin-bottom:28px}

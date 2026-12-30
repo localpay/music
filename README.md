@@ -2,6 +2,12 @@
 
 광고 없는 음악을 먼저 들려주는 플레이어. Vanilla JavaScript와 Cloudflare Workers로 만들었고 빌드 과정이 없습니다.
 
+## v6.14에서 바뀐 것 — 같이 듣기 방 목록
+
+- 내 라이브러리 맨 위에 내가 만든 방과 초대받아 들어간 방이 나옵니다(최근 20개, 이 기기에만 저장). 지금 몇 명이 있는지와 재생 중인 곡을 확인하고 바로 들어가거나 초대 링크를 보낼 수 있습니다.
+- 끝난 방은 목록에서 자동으로 빠집니다. 모두 나간 방을 남겨 두는 기간을 하루에서 일주일로 늘렸습니다.
+- 방에서 나가도 목록에 남아 다시 들어갈 수 있습니다. "같이 듣기" 버튼을 누르면 최근 방이 먼저 나옵니다.
+
 ## v6.13에서 바뀐 것 — 내 파일을 방에서 함께 듣기
 
 - **방에 내 파일 담기**: 같이 듣기 방에서 내 파일을 고르면 방 사람들이 함께 듣습니다. 방이 없을 때는 곡 메뉴의 "다른 사람과 같이 듣기"로 방을 만들고 초대 링크를 보냅니다. 처음 담을 때 한 번 동의를 받습니다.
@@ -267,6 +273,7 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 | `src/stations.js` | 인터넷 라디오 방송국 찾기(Radio Browser) |
 | `public/books.js` | 오디오북·성경 검색식, 장 목록, 한국어 책 이름 |
 | `public/share-files.js` | 방에서 내 파일을 나눠 보내고 받는 규칙 |
+| `public/rooms.js` | 들어갔던 방 목록 |
 | `src/sources/` | 소스 어댑터(audius, jamendo, openverse, archive, commons, freesound), 실행기(index), 장르 매핑표(genres) |
 | `src/worker.js` | 검색·추천 API, 요청 제한 |
 | `src/room.js` | 같이 듣기 방 (Durable Object) |
@@ -294,4 +301,4 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 - 좋아요, 플레이리스트, 재생 기록은 이 브라우저에만 저장됩니다. 옮기려면 JSON으로 내보내세요.
 - 오프라인에서는 앱 화면만 열립니다. 음원은 캐시하지 않습니다.
 - 요청 제한과 소스별 호출 제한은 서버 인스턴스마다 따로 셉니다. 공개 서비스로 크게 운영하면 Cloudflare의 Rate Limiting 규칙을 추가하세요.
-- 같이 듣기 방은 최대 20명, 100곡이며 모두 나가면 하루 뒤 지워집니다.
+- 같이 듣기 방은 최대 20명, 100곡이며 모두 나가면 일주일 뒤 지워집니다.

@@ -1,7 +1,8 @@
 // 화면별 내용. 각 함수는 요소 목록을 돌려주고, 재생은 player.js에 맡깁니다.
 import { $, ask, artOf, cover, fmt, h, hash, ib, ic, item, note, pickFiles, saveFile, share, shareWithImage, sheet, sky, total } from './ui.js';
-import { episodes, bookChapters, findBooks, findShows, findStations, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, songRadio, suggestKeywords, topShows, trending, underground } from './data.js';
+import { api, episodes, bookChapters, findBooks, findShows, findStations, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, songRadio, suggestKeywords, topShows, trending, underground } from './data.js';
 import { LANGS, artOfBook, filterChapters, knownTitle } from './books.js';
+import { roomText } from './rooms.js';
 import { youtubeMusicRadio } from './radio.js';
 import { outsideLinks } from './outside.js';
 import { findLocal, forgetFile, hasFile, keptBytes, localTracks, matchLocal, renameFile } from './local-files.js';
@@ -411,6 +412,29 @@ function musicSection(q, ids, { all, ctx, onCount }) {
 const SITES = { audius: 'https://audius.co', jamendo: 'https://www.jamendo.com', openverse: 'https://openverse.org', archive: 'https://archive.org/details/netlabels', commons: 'https://commons.wikimedia.org/', freesound: 'https://freesound.org/' };
 export const needsTaste = () => shouldOnboard(S);
 export const NAV = { home: 'home', daily: 'home', mix: 'home', find: 'home', artist: 'home', podcast: 'home', book: 'search', search: 'search', similar: 'search', library: 'library', liked: 'library', history: 'library', playlist: 'library', files: 'library', taste: 'library' };
+// 같이 듣기 방: 저장된 목록을 바로 보여 주고, 방마다 지금 상태를 확인해 채움. 끝난 방은 목록에서 뺌
+let allRooms = false;
+function roomRow(r) {
+  const here = R.room?.code === r.code, sub = h('small', { textContent: roomText(r, null, here) });
+  const el = h('div', { className: `row${here ? ' on' : ''}`, 'data-room': r.code },
+    h('button', { className: 'hit', type: 'button', onclick: () => P.openRoom(r.code) }, h('i', { className: 'roomic' }, ic('people')), h('span', {}, h('b', { textContent: r.name }), sub)),
+    ib('share', `${r.name} 초대 링크 보내기`, () => P.inviteTo(r)),
+    ib('more', `${r.name} 더 보기`, () => sheet(r.name, h('p', { textContent: `방 코드 ${r.code}` }), item('people', here ? '방 열기' : '들어가기', () => P.openRoom(r.code)), item('share', '초대 링크 보내기', () => P.inviteTo(r)),
+      here ? item('back', '방에서 나가기', () => P.leaveRoom()) : item('trash', '목록에서 지우기', () => { P.dropRoom(r.code); note('목록에서 지웠어요. 방은 그대로 있어서 코드나 초대 링크로 다시 들어갈 수 있어요.'); render(); }))));
+  if (!here) api(`/api/room/${r.code}`).then((info) => { sub.textContent = roomText(r, info); }, (e) => {
+    if (e.status === 404) { P.dropRoom(r.code); el.remove(); } else sub.textContent = roomText(r, { failed: true });
+  });
+  return el;
+}
+function roomList() {
+  const show = allRooms ? S.rooms : S.rooms.slice(0, 4), left = S.rooms.length - show.length;
+  const box = sec('같이 듣기 방',
+    show.length ? show.map(roomRow) : h('p', { className: 'meta', textContent: '내가 만든 방과 초대받아 들어간 방이 여기에 모여요.' }),
+    h('div', { className: 'next' }, left > 0 && chip(`방 ${left}개 더 보기`, () => { allRooms = true; render(); }), chip('새 방 만들기', () => (R.room ? note('지금 있는 방에서 나간 뒤 만들 수 있어요.') : P.newRoom()), { icon: 'plus' }), chip('코드로 참여', () => P.askJoin(), { icon: 'link' })));
+  box.classList.add('rooms');
+  return box;
+}
+
 export const VIEWS = {
   home: () => [
     head('웨이브룸', false, chip(R.room ? '같이 듣는 중' : '같이 듣기', P.askHost, { icon: 'people' })),
@@ -561,7 +585,7 @@ export const VIEWS = {
     })];
   },
   library() {
-    return [head('내 라이브러리', false, ib('more', '설정', settings), ib('plus', '새 플레이리스트', () => P.newPlaylist())), h('div', { className: 'grid' },
+    return [head('내 라이브러리', false, ib('more', '설정', settings), ib('plus', '새 플레이리스트', () => P.newPlaylist())), roomList(), h('div', { className: 'grid' },
       card(cover('likes', '좋아요', { bg: '#3a2f33', fg: '#e3ccd2', art: 'dots' }), '좋아요 한 곡', `${S.likes.length}곡`, '#/liked'),
       card(cover('files', '내 파일', { bg: '#2a2e2b', fg: '#d5dad2', art: 'bars' }), '내 파일', `${localTracks().length}곡`, '#/files'),
       card(cover('history', '최근', { bg: '#2a2e2b', fg: '#a9b0a8', art: 'waves' }), '최근 들은 곡', `${S.history.length}곡`, '#/history'),
@@ -605,6 +629,6 @@ export const VIEWS = {
         h('div', { className: 'people' }, (R.state?.members || []).map(avatar), h('span', { className: 'sp' }), R.status === 'lost' && chip('다시 연결', () => R.room.retry(), { icon: 'refresh' }), chip('초대', P.invite, { icon: 'plus' }), chip('나가기', () => P.leaveRoom(), { cls: 'bad' }))],
       S.queue.length ? list : empty(R.room ? '첫 곡을 담아 보세요. 검색이나 믹스에서 고르면 모두에게 재생돼요.' : '재생 중인 곡이 없어요.', toSearch(), toDaily()),
       h('div', { className: 'tiles' }, tile('shuffle', R.room ? '섞기' : '셔플', P.flipShuffle, R.room ? undefined : S.shuffle), tile(mode === 'one' ? 'one' : 'repeat', { off: '반복', all: '전체 반복', one: '한 곡 반복' }[mode], () => { P.flipRepeat(); if (!R.room) render(); }, mode !== 'off'), tile('plus', '곡 추가', () => (R.room ? sheet('방에 곡 추가', item('search', '검색해서 추가', () => go('#/search')), item('library', '보관한 내 파일에서 고르기', () => go('#/files')), item('file', '휴대폰에서 새 파일 고르기', () => P.chooseFiles())) : (() => go('#/search'))()))),
-      !R.room && h('p', {}, chip('이 목록으로 같이 듣기', P.askHost, { icon: 'people' }))];
+      !R.room && h('p', {}, chip('이 목록으로 같이 듣기', P.newRoom, { icon: 'people' }))];
   },
 };

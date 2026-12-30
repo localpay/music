@@ -5,6 +5,7 @@ import { allowedFor } from './license.js';
 import { createEngine } from './engine.js';
 import { bookIdOf } from './books.js';
 import { createReceiver, deviceId, localIdOf, setDevice, sharedBlob, toShared } from './share-files.js';
+import { cleanRooms, rememberRoom } from './rooms.js';
 import { RADIO_CTX } from './radio.js';
 import { isYouTubeMusicTrack, youtubeMusicPosition, youtubeMusicUrl } from './youtube-music.js';
 import { createMediaControls, isPageHidden, nextBackgroundIndex, isDirectAudio } from './background.js';
@@ -29,7 +30,7 @@ export const S = {
   queue: saved?.queue || [], index: saved?.index ?? -1, ctx: saved?.ctx || '', playing: false, want: false, waiting: false, errors: 0,
   shuffle: store.get('shuffle', false), repeat: store.get('repeat', 'off'), volume: store.get('volume', 80), muted: false, rate: store.get('rate', 1),
   adFree: store.get('adFree', true), lockMode: store.get('lockMode',false)===true, autoBackground:store.get('autoBackground',false)===true, likes: store.get('likes', []), history: store.get('history', []), playlists: store.get('playlists', []),
-  podPos: store.get('podPos', {}), books: store.get('books', []), recent: store.get('recent', []), me: store.get('me', null),
+  podPos: store.get('podPos', {}), books: store.get('books', []), rooms: cleanRooms(store.get('rooms', [])), recent: store.get('recent', []), me: store.get('me', null),
   recs: store.get('recs', {}), daily: store.get('daily', null), weekly: store.get('weekly', null), activity: store.get('activity', null),
   use: store.get('use', 'personal') === 'commercial' ? 'commercial' : 'personal', sources: store.get('sources', ['audius', 'archive', 'commons']),
   taste: readTaste(store.get('taste', null)),
@@ -701,6 +702,7 @@ export function fileNote(t) {
 function applyRoom(r, delay) {
   const first = !R.state;
   R.state = r;
+  if (first || S.rooms[0]?.name !== r.name) { S.rooms = rememberRoom(S.rooms, { code: r.code, name: r.name }); keep('rooms'); }
   base = { pos: r.pos + (r.playing ? delay : 0), playing: r.playing, at: performance.now() };
   S.queue = r.queue.map((q) => ({ ...q.track, key: q.key, by: q.by }));
   S.index = r.queue.findIndex((q) => q.key === r.cur);
@@ -735,7 +737,7 @@ setInterval(() => {
   if (a.seek && performance.now() - lastFix > 15000) { lastFix = performance.now(); engine.nudge(1); engine.seek(e); } else if (a.rate) engine.nudge(a.rate);
 }, 5000);
 
-export function enterRoom(code) {
+export function enterRoom(code, { name = '', mine = false } = {}) {
   revision++;
   if(cast.status().connected){castLeaving=true;if(!cast.disconnect({suppress:true})){castLeaving=false;return;} }
   leaveRoom(true);
@@ -744,6 +746,7 @@ export function enterRoom(code) {
   engine.stop(); engine.setRate(1);
   R.status = 'retry';
   store.set('lastRoom', { code, at: Date.now() });
+  S.rooms = rememberRoom(S.rooms, { code, name, mine }); keep('rooms');
   R.room = connectRoom(code, { ...S.me, key: secret }, {
     onFile(m) { if (m.t === 'get') files?.give(m); else if (current()?.id === m.id && !sharedBlob(m.id)) note('파일 주인이 방에 없어 받을 수 없어요.', true); },
     onChunk: (b) => files?.chunk(b),
@@ -772,7 +775,7 @@ export function leaveRoom(silent) {
   S.queue = kept.map(([, { key, by, ...t }]) => t); S.ctx = '';
   files?.close(); files = null;
   engine.setRate(S.rate);
-  if (!silent) { store.set('lastRoom', null); note('방에서 나왔어요. 듣던 곡은 계속 들을 수 있어요.'); }
+  if (!silent) { store.set('lastRoom', null); note('방에서 나왔어요. 내 라이브러리에서 다시 들어갈 수 있어요.'); }
   notify(); hooks.render();
 }
 async function hostRoom(name, tracks) {
@@ -780,15 +783,24 @@ async function hostRoom(name, tracks) {
   if (tracks && !carry.length) return;
   try {
     const { code } = await api('/api/room', { method: 'POST', body: JSON.stringify({ name }) });
-    enterRoom(code);
+    enterRoom(code, { name, mine: true });
     if (carry.length) { const wait = setInterval(() => { if (R.state) { clearInterval(wait); R.room.send({ t: 'add', tracks: carry }); } }, 100); setTimeout(() => clearInterval(wait), 8000); }
     if (tracks) sheet('방이 열렸어요', h('p', { textContent: '초대 링크를 받은 사람은 앱 설치 없이 바로 같이 들을 수 있어요.' }), item('share', '초대 링크 보내기', invite));
   } catch (e) { note(e.message, true); }
 }
-async function joinRoom(code) { try { await api(`/api/room/${code}`); enterRoom(code); } catch (e) { note(e.message, true); } }
+async function joinRoom(code) {
+  try { const { name } = await api(`/api/room/${code}`); enterRoom(code, { name }); }
+  catch (e) { if (e.status === 404 && S.rooms.some((r) => r.code === code)) { dropRoom(code); hooks.render(); } note(e.message, true); }
+}
+export function dropRoom(code) { S.rooms = S.rooms.filter((r) => r.code !== code); keep('rooms'); }
+// 목록에서 들어가기. 이름을 정한 적이 없으면 먼저 물어봄
+export const openRoom = (code) => (R.room?.code === code ? hooks.go('#/queue') : S.me?.name ? joinRoom(code) : askJoin(code));
+export const inviteTo = (r) => share(`웨이브룸 "${r.name}" 방에서 같이 들어요`, `${location.origin}/?room=${r.code}`);
 const nick = () => ({ label: '내 이름', max: 12, value: S.me?.name, ph: '친구에게 보일 이름' });
 const setMe = (name) => { S.me = { name, color: S.me?.color ?? Math.floor(Math.random() * 8) }; keep('me'); };
-export const askHost = () => (R.room ? hooks.go('#/queue') : ask('같이 듣기 시작', [nick(), { label: '방 이름', max: 24, value: '함께 듣는 방' }], '방 만들기', (n, room) => { setMe(n); hostRoom(room); }, '듣던 목록을 친구와 이어서 들어요. 모두가 곡을 담고 순서를 바꿀 수 있어요.'));
+// 만든 적이 있거나 초대받은 방이 있으면 먼저 보여 줌
+export const askHost = () => (R.room ? hooks.go('#/queue') : !S.rooms.length ? newRoom() : sheet('같이 듣기', S.rooms.slice(0, 4).map((r) => item('people', `${r.name} 들어가기`, () => openRoom(r.code))), item('plus', '새 방 만들기', newRoom), item('link', '코드로 참여', () => askJoin())));
+export const newRoom = () => (ask('같이 듣기 시작', [nick(), { label: '방 이름', max: 24, value: '함께 듣는 방' }], '방 만들기', (n, room) => { setMe(n); hostRoom(room); }, '듣던 목록을 친구와 이어서 들어요. 모두가 곡을 담고 순서를 바꿀 수 있어요.'));
 // 내 파일을 다른 사람과 함께 듣기: 방이 있으면 담고, 없으면 방을 만들어 초대
 export const shareFile = (t) => (R.room ? roomAdd([t]).then(() => R.room && sheet('방에 초대하기', item('share', '초대 링크 보내기', invite)))
   : ask('내 파일 같이 듣기', [nick(), { label: '방 이름', max: 24, value: '함께 듣는 방' }], '방 만들기', (n, room) => { setMe(n); hostRoom(room, [t]); }, `"${t.title}"을 함께 들을 방을 만들어요.`));
