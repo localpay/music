@@ -126,7 +126,7 @@ const cut = (t) => {
 };
 // 유튜브 곡과 같은 노래로 보이는 내 파일. 제목이 같고, 가수나 길이도 맞거나 파일에 가수 정보가 없을 때만
 export function matchLocal(t, list = known.filter((x) => files.has(x.id))) {
-  if (!t || t.source !== 'youtube') return null;
+  if (!t || t.source !== 'youtube' || t.live) return null;
   const want = titles(t), who = plain(t.artist), all = plain(t.title);
   const score = (f) => {
     const name = [...titles({ title: f.title })][0];

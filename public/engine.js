@@ -76,7 +76,8 @@ function createAudio(audio, on) {
 
 function createYouTube(on) {
   let yt = null, ready = false, asked = false, pending = null, active = false, volume = 80;
-  const begin = ([videoId, startSeconds, go]) => (go && !isPageHidden() ? yt.loadVideoById({ videoId, startSeconds }) : yt.cueVideoById({ videoId, startSeconds }));
+  // 라이브는 시작 위치를 주지 않아 항상 지금 방송부터 재생
+  const begin = ([videoId, startSeconds, go, live]) => { const v = live ? { videoId } : { videoId, startSeconds }; return go && !isPageHidden() ? yt.loadVideoById(v) : yt.cueVideoById(v); };
   // 유튜브 곡을 쓸 때만 공식 스크립트를 불러옴
   function prepare() {
     if (asked) return;
@@ -99,7 +100,7 @@ function createYouTube(on) {
   }
   return {
     prepare,
-    load(t, pos, go) { active = true; prepare(); if (ready) begin([t.id, pos, go]); else pending = [t.id, pos, go]; },
+    load(t, pos, go) { active = true; prepare(); if (ready) begin([t.id, pos, go, t.live]); else pending = [t.id, pos, go, t.live]; },
     stop() { active = false; pending = null; if (ready) yt.stopVideo(); },
     play() { if(isPageHidden())return; if (ready) yt.playVideo(); else if (pending) pending[2] = true; },
     pause() { if (ready) yt.pauseVideo(); else if (pending) pending[2] = false; },

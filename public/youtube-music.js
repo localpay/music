@@ -11,7 +11,7 @@ export function youtubeMusicUrl(t,position=0){
   if(!isYouTubeMusicTrack(t))return null;
   const u=new URL('https://music.youtube.com/watch');
   u.searchParams.set('v',t.id);
-  const p=youtubeMusicPosition(position,Number(t.duration));
+  const p=t.live?0:youtubeMusicPosition(position,Number(t.duration));
   if(p>0)u.searchParams.set('t',String(p));
   return u.href;
 }

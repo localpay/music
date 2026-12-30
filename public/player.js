@@ -457,7 +457,7 @@ function waitForCastReturn(){
   if(!castLeaving&&!cast.status().ending)return false;
   note('휴대폰으로 가져오는 중이에요. 전환 후 곡을 선택해 주세요.');return true;
 }
-const shareable = (ts) => { const ok = ts.filter((t) => t.source !== 'local'); if (ok.length < ts.length) note('내 파일은 기기 밖으로 나가지 않아서 방에 담을 수 없어요.', true); return ok; };
+const shareable = (ts) => { const ok = ts.filter((t) => t.source !== 'local' && !t.live); if (ok.length < ts.length) note(ts.some((t) => t.live) ? '라이브 라디오와 내 파일은 같이 듣기 방에 담을 수 없어요.' : '내 파일은 기기 밖으로 나가지 않아서 방에 담을 수 없어요.', true); return ok; };
 function roomAdd(tracks, next = false) {
   const ok = shareable(tracks).slice(0, 50).map(slim);
   if (ok.length && R.room.send({ t: 'add', tracks: ok, next }) && ok.length === tracks.length) note(ok.length === 1 ? `방에 담았어요: ${ok[0].title}` : `${ok.length}곡을 방에 담았어요.`);

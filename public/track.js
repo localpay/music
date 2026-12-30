@@ -29,6 +29,7 @@ export function cleanTrack(t, { allowLocal = false } = {}) {
     source: t.source, id: str(t.id, 120), title: str(t.title, 200) || '제목 없음', artist: str(t.artist, 100),
     art: strict ? onHost(t.art, ART[t.source]) : https(t.art), link: https(t.link), duration: Math.max(0, Math.min(86400, Number(t.duration) || 0)),
   };
+  if (t.source === 'youtube' && t.live === true) out.live = true;
   if (t.genre) out.genre = str(t.genre, 40);
   if (t.source === 'audius') out.stream = audiusStream(out.id);
   if (t.source === 'podcast' && !(out.stream = https(t.stream))) return null;

@@ -22,7 +22,7 @@ function once(path, make) {
   if (memo.has(path)) return memo.get(path);
   const p = make().then((d) => {
     p.done = true;
-    if (path.includes('source=jamendo')) return d; // 약관에 따라 Jamendo 목록은 기기에 보관하지 않음
+    if (path.includes('source=jamendo') || path.includes('live=1')) return d; // Jamendo는 약관에 따라, 라이브는 방송이 끝날 수 있어 기기에 보관하지 않음
     box = cachePut(box, path, d);
     if (!store.set('apiCache', box)) { box = {}; store.set('apiCache', box); }
     return d;
@@ -67,6 +67,7 @@ export async function suggestKeywords(q, source='all', signal) {
   return data;
 }
 export const searchTracks = (source, q) => cached(`/api/search?source=${source}&q=${encodeURIComponent(q)}`, LIMIT[source] && source);
+export const searchRadio = (q) => cached(`/api/search?source=youtube&live=1&q=${encodeURIComponent(q)}`);
 export const trending = (genre = '', time = 'week') => cached(`/api/trending?genre=${encodeURIComponent(genre)}&time=${time}`);
 export const underground = () => cached('/api/underground');
 export const mixTracks = (id, source) => cached(`/api/mix?id=${id}&source=${source}`);

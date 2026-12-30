@@ -58,6 +58,7 @@ async function ytVideos(env, ids) {
     artist: v.snippet.channelTitle.replace(/ - Topic$/, ''),
     art: v.snippet.thumbnails?.medium?.url || v.snippet.thumbnails?.default?.url || '',
     duration: parseDuration(v.contentDetails.duration),
+    ...(v.snippet.liveBroadcastContent === 'live' ? { live: true } : {}),
     link: `https://www.youtube.com/watch?v=${v.id}`,
   }));
 }
@@ -68,6 +69,16 @@ async function searchYouTube(env, q) {
     maxResults: '25', regionCode: 'KR', relevanceLanguage: 'ko', q,
   });
   return ytVideos(env, data.items.map((i) => i.id.videoId).filter(Boolean));
+}
+
+// 지금 방송 중인 라이브만. 방송국을 찾는 말이 있으면 음악 분류 밖(뉴스, 종교 방송)까지 찾음
+async function searchRadio(env, q) {
+  const station = /라디오|방송|radio|\bfm\b/i.test(q);
+  const data = await yt(env, 'search', {
+    part: 'id', type: 'video', eventType: 'live', ...(station ? {} : { videoCategoryId: '10' }), videoEmbeddable: 'true',
+    maxResults: '25', regionCode: 'KR', relevanceLanguage: 'ko', q,
+  });
+  return (await ytVideos(env, data.items.map((i) => i.id.videoId).filter(Boolean))).filter((t) => t.live);
 }
 
 async function itunes(url) {
@@ -99,6 +110,7 @@ async function handle(url, env) {
     case '/api/search': {
       const q = (p.get('q') || '').trim().slice(0, 100);
       if (!q) throw new ApiError(400, '검색어를 입력해 주세요.');
+      if (source === 'youtube' && p.get('live') === '1') return list(searchRadio(env, q), 1800); // 방송이 끝날 수 있어 30분만 보관
       return music ? runSource(source, env, use, (a, ctx) => searchSource(a, ctx, q)) : list(searchYouTube(env, q));
     }
     case '/api/genre': {
@@ -194,7 +206,7 @@ export default {
     if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
 
     const p = url.searchParams;
-    const norm = ['source', 'q', 'id', 'v', 'list', 'genre', 'time', 'use'].filter((k) => p.has(k))
+    const norm = ['source', 'q', 'id', 'v', 'list', 'genre', 'time', 'use', 'live'].filter((k) => p.has(k))
       .map((k) => `${k}=${encodeURIComponent(k === 'q' ? p.get(k).trim().toLowerCase() : p.get(k))}`).join('&');
     const key = new Request(`${url.origin}${url.pathname}?${norm}`);
     const cache = caches.default;

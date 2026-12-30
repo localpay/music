@@ -2,6 +2,13 @@
 
 광고 없는 음악을 먼저 들려주는 플레이어. Vanilla JavaScript와 Cloudflare Workers로 만들었고 빌드 과정이 없습니다.
 
+## v6.6에서 바뀐 것 — YouTube 라디오
+
+- **YouTube 라디오**: 검색의 "YouTube 라디오" 탭에서 지금 방송 중인 라이브를 찾습니다. 공식 YouTube Data API(`eventType=live`)로 찾고 공식 IFrame Player로만 재생하며, 광고가 나올 수 있습니다. 음악 라이브를 찾고, 검색어에 "라디오", "방송", "FM"이 있으면 방송국까지 넓힙니다.
+- 라디오 검색도 YouTube API 하루 한도를 씁니다. 그래서 전체 검색에서는 검색어에 "라디오"가 있을 때만 자동으로 찾고, 나머지는 버튼을 눌러야 찾습니다. 결과는 30분 동안 재사용합니다.
+- 라이브는 되감기와 같이 듣기를 지원하지 않습니다. 화면을 끄면 다른 YouTube 영상처럼 멈춥니다.
+- **다른 사이트에서 찾기**: Pixabay 음악만 남겼습니다(`public/outside.js`). Pixabay 공식 API에는 음악 검색이 없어 검색 페이지로 연결합니다.
+
 ## v6.4에서 바뀐 것 — 내 파일 보관과 무료 음원 확대
 
 - **내 파일 보관**: 한 번 고른 음원을 이 기기의 브라우저 저장소(IndexedDB)에 보관해 새로고침하거나 앱을 다시 열어도 바로 재생합니다. 서버로 보내지 않습니다. 브라우저의 사이트 데이터를 지우거나 시크릿 모드를 닫으면 함께 지워지므로 원본은 따로 두세요. 공간이 부족하면 그 파일은 이번 방문에서만 재생됩니다.
@@ -10,7 +17,6 @@
 - **Wikimedia Commons 허용 범위 확대**: CC0·퍼블릭 도메인에 더해 CC BY·CC BY-SA를 출처와 함께 표시합니다. NC·ND·불명확한 라이선스, MIDI, 30초 미만, 60MB 초과, 발음·낭독 파일은 제외합니다.
 - **찬양·찬송가 검색**: "찬양", "찬송가", "예배" 같은 말과 널리 알려진 찬송가·캐럴 22곡의 한국어 제목을 영어로도 찾습니다. 찬양 장르와 "고요한 예배당" 믹스를 추가했습니다.
 - **더 많은 결과**: Internet Archive는 앨범 6개 대신 9개를 살피고, 전체 검색에 "광고 없는 곡 더 보기"를 추가했습니다.
-- **공유마당 연결**: 음원용 공개 API를 확인하지 못해 내용을 긁어 오지 않고 공식 검색 페이지로 연결합니다.
 
 ## v6.3에서 바뀐 것 — 검색 오류 안내 정리
 
@@ -206,6 +212,7 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 | `public/license.js` | 라이선스 해석, 이용 방식 판단 (서버와 공용) |
 | `public/terms.js` | 한국어 무드 검색어 → 영어 낱말 |
 | `public/file-store.js` | 내 파일 보관함(IndexedDB) |
+| `public/outside.js` | 외부 사이트 검색 링크 목록 |
 | `src/sources/` | 소스 어댑터(audius, jamendo, openverse, archive, commons, freesound), 실행기(index), 장르 매핑표(genres) |
 | `src/worker.js` | 검색·추천 API, 요청 제한 |
 | `src/room.js` | 같이 듣기 방 (Durable Object) |
