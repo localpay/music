@@ -2,6 +2,14 @@
 
 광고 없는 음악을 먼저 들려주는 플레이어. Vanilla JavaScript와 Cloudflare Workers로 만들었고 빌드 과정이 없습니다.
 
+## v6.7에서 바뀐 것 — 곡 라디오
+
+- **이 곡으로 라디오**: 곡 메뉴나 재생 화면에서 누르면 고른 곡부터 재생하고 비슷한 곡을 이어 붙입니다. 끝나기 세 곡 전쯤 그때 듣던 곡을 기준으로 더 찾습니다.
+- **YouTube 곡과 내 파일**: 곡의 제목·가수·태그·주제로 공식 YouTube Data API 검색을 두 번(비슷한 분위기, 같은 가수) 해서 2:1로 섞습니다. 같은 노래의 다른 버전, 90초 미만, 15분 초과 영상은 뺍니다. 내 파일은 제목과 가수 이름만 검색에 쓰고 파일은 보내지 않습니다.
+- **다른 광고 없는 곡, "광고 없는 곡만 보기", 잠금 재생 우선**: 광고 없는 소스에서 같은 장르로 이어 갑니다. YouTube 검색 한도를 다 썼을 때도 이쪽으로 넘어갑니다.
+- **YouTube Music에서 라디오 열기**: YouTube Music이 직접 만드는 라디오를 공식 앱이나 웹에서 엽니다. 이 목록을 받는 공식 API는 없어서(관련 영상 기능은 2023-08-07 종료) 웨이브룸 안으로 가져오지 않습니다. 링크 형식은 공식 문서에 없어 바뀔 수 있습니다.
+- YouTube 검색 기본 한도는 하루 100회입니다. 곡 라디오는 시작하거나 이어 붙일 때마다 2회를 쓰고, 같은 곡의 결과는 24시간 재사용합니다.
+
 ## v6.6에서 바뀐 것 — YouTube 라디오
 
 - **YouTube 라디오**: 검색의 "YouTube 라디오" 탭에서 지금 방송 중인 라이브를 찾습니다. 공식 YouTube Data API(`eventType=live`)로 찾고 공식 IFrame Player로만 재생하며, 광고가 나올 수 있습니다. 음악 라이브를 찾고, 검색어에 "라디오", "방송", "FM"이 있으면 방송국까지 넓힙니다.
@@ -213,6 +221,7 @@ curl -X POST https://api.openverse.org/v1/auth_tokens/register/ \
 | `public/terms.js` | 한국어 무드 검색어 → 영어 낱말 |
 | `public/file-store.js` | 내 파일 보관함(IndexedDB) |
 | `public/outside.js` | 외부 사이트 검색 링크 목록 |
+| `public/radio.js` | 곡 라디오의 검색어와 섞는 규칙 |
 | `src/sources/` | 소스 어댑터(audius, jamendo, openverse, archive, commons, freesound), 실행기(index), 장르 매핑표(genres) |
 | `src/worker.js` | 검색·추천 API, 요청 제한 |
 | `src/room.js` | 같이 듣기 방 (Durable Object) |

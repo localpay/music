@@ -22,7 +22,7 @@ function once(path, make) {
   if (memo.has(path)) return memo.get(path);
   const p = make().then((d) => {
     p.done = true;
-    if (path.includes('source=jamendo') || path.includes('live=1')) return d; // Jamendo는 약관에 따라, 라이브는 방송이 끝날 수 있어 기기에 보관하지 않음
+    if (path.includes('source=jamendo') || path.includes('live=1') || path.startsWith('/api/radio')) return d; // Jamendo는 약관에 따라, 라이브는 방송이 끝날 수 있어, 라디오는 목록이 길어 기기에 보관하지 않음
     box = cachePut(box, path, d);
     if (!store.set('apiCache', box)) { box = {}; store.set('apiCache', box); }
     return d;
@@ -68,6 +68,10 @@ export async function suggestKeywords(q, source='all', signal) {
 }
 export const searchTracks = (source, q) => cached(`/api/search?source=${source}&q=${encodeURIComponent(q)}`, LIMIT[source] && source);
 export const searchRadio = (q) => cached(`/api/search?source=youtube&live=1&q=${encodeURIComponent(q)}`);
+export function songRadio(t) {
+  const path = `/api/radio?${t.source === 'youtube' ? `v=${t.id}` : `q=${encodeURIComponent(t.title)}&a=${encodeURIComponent(t.artist || '')}`}`;
+  return once(path, () => api(path));
+}
 export const trending = (genre = '', time = 'week') => cached(`/api/trending?genre=${encodeURIComponent(genre)}&time=${time}`);
 export const underground = () => cached('/api/underground');
 export const mixTracks = (id, source) => cached(`/api/mix?id=${id}&source=${source}`);

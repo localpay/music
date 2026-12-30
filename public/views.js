@@ -1,9 +1,10 @@
 // 화면별 내용. 각 함수는 요소 목록을 돌려주고, 재생은 player.js에 맡깁니다.
 import { $, ask, artOf, cover, fmt, h, hash, ib, ic, item, note, pickFiles, saveFile, share, sheet, sky, total } from './ui.js';
-import { episodes, findShows, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, suggestKeywords, topShows, trending, underground } from './data.js';
+import { episodes, findShows, genreTracks, latestTracks, mapped, mixTracks, pool, setUse, soon, searchRadio, searchTracks, songRadio, suggestKeywords, topShows, trending, underground } from './data.js';
+import { youtubeMusicRadio } from './radio.js';
 import { outsideLinks } from './outside.js';
 import { findLocal, forgetFile, hasFile, keptBytes, localTracks, matchLocal, renameFile } from './local-files.js';
-import { ACTIVITIES, MIXES, daypart } from './mixes.js';
+import { ACTIVITIES, GENRES, MIXES, daypart } from './mixes.js';
 import { genreName, logRecs, newest, orderMixes, pick, resumeOf, similarPlan, tasteOf, weekKey } from './recommend.js';
 import { searchOutcome } from './search-state.js';
 import { searchBox } from './search-suggest-view.js';
@@ -74,7 +75,9 @@ export function creditSheet(t) {
     t.attribution && item('copy', '출처 문구 복사', async () => { try { await navigator.clipboard.writeText(t.attribution); note('출처 문구를 복사했어요.'); } catch { note(t.attribution); } }));
 }
 export function trackMenu(t, extra = []) {
-  sheet(t.title, item('later', '다음 곡으로 추가', () => P.enqueue(t, true)), item('plus', '재생목록 끝에 넣기', () => P.enqueue(t)),
+  sheet(t.title, P.canRadio(t) && item('play', '이 곡으로 라디오 듣기', () => P.startRadio(t)),
+    t.source === 'youtube' && !t.live && item('yt', 'YouTube Music에서 라디오 열기', () => window.open(youtubeMusicRadio(t.id), '_blank', 'noopener,noreferrer')),
+    item('later', '다음 곡으로 추가', () => P.enqueue(t, true)), item('plus', '재생목록 끝에 넣기', () => P.enqueue(t)),
     item('library', '플레이리스트에 담기', () => P.addTo(t)), item('heart', P.liked(t) ? '좋아요 취소' : '좋아요', () => P.like(t)),
     t.artist && t.source === 'audius' && item('search', `${t.artist} 더 듣기`, () => go(`#/artist/audius/${encodeURIComponent(t.artist)}`)),
     t.source !== 'podcast' && item('search', '허가된 대체 음원 찾기', () => hooks.alternatives?.(t)),
@@ -117,6 +120,19 @@ const withLatest = () => others().filter((id) => ['jamendo', 'archive'].includes
 const found = (t) => (t.source === 'audius' ? t : { ...t, why: `${SOURCES[t.source].site}에서 찾은 ${t.genre ? genreName(t.genre) : '곡'}` });
 const blend = (ts, limit = 40) => balance(dedupeSongs(ts), { limit }).map(found);
 const interleave = (ts) => { const by = MUSIC.map((id) => ts.filter((t) => t.source === id)); return Array.from({ length: Math.max(0, ...by.map((x) => x.length)) }, (_, i) => by.map((x) => x[i])).flat().filter(Boolean); };
+
+// 곡 라디오의 다음 곡들. 유튜브 곡과 내 파일은 유튜브에서, 나머지와 광고 없는 모드에서는 광고 없는 소스에서 찾음
+async function freeRadio(t) {
+  const known = GENRES.includes(t.genre) ? [t.genre] : [], plan = similarPlan(`${t.genre || ''} ${t.title} ${t.artist || ''}`, taste(), today().activity.genre);
+  const genres = [...new Set([...known, ...(known.length && !plan.guessed ? [] : plan.genres)])].slice(0, 2);
+  const ts = await pool(...genres.map((g) => trending(g, 'month')), ...extra(...genres));
+  return pick(dedupeSongs(ts.filter((x) => uid(x) !== uid(t))), { tone: '', taste: taste(), seed: seed(), limit: 40, genre: genres[0], label: genreName(genres[0]) });
+}
+export async function radioTracks(t) {
+  if (S.adFree || S.lockMode || !['youtube', 'local'].includes(t.source)) return freeRadio(t);
+  try { const ts = await songRadio(t); if (ts.length) return ts; } catch (e) { note(`${e.message} 광고 없는 곡으로 이어 드려요.`, true); }
+  return freeRadio(t);
+}
 
 let making = null, turn = 0; // 같은 목록을 동시에 두 번 만들지 않고, 취향이 바뀌면 만들던 것은 버림
 export function daily(force = false) {

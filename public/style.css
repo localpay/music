@@ -267,7 +267,7 @@ body.choosing.has .setup .bar{bottom:calc(68px + var(--safe))}
 
 /* 동일곡 후보와 공식 YouTube 링크 */
 #alt-box{margin:12px 0;padding:10px 12px;border:1px solid #396a54;border-radius:10px;background:#182b23;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px}
-#alt-box[hidden]{display:none}#alt-status{flex-basis:100%;color:#b8d8c8}#alt-box button,#alt-box a{color:#9be6bf;border:1px solid #51745f;padding:6px 10px;border-radius:8px;background:transparent;font-size:12px}#alt-box button[hidden]{display:none}.alt-results{display:grid;gap:12px}.alt-choice{display:grid;gap:6px;padding:12px;border:1px solid #39463e;border-radius:10px}.alt-choice small,.alt-choice a{color:#9be6bf}
+#alt-box[hidden]{display:none}#alt-box button,#alt-box a{min-height:44px;display:inline-flex;align-items:center}#alt-box a[hidden]{display:none}#alt-status{flex-basis:100%;color:#b8d8c8}#alt-box button,#alt-box a{color:#9be6bf;border:1px solid #51745f;padding:6px 10px;border-radius:8px;background:transparent;font-size:12px}#alt-box button[hidden]{display:none}.alt-results{display:grid;gap:12px}.alt-choice{display:grid;gap:6px;padding:12px;border:1px solid #39463e;border-radius:10px}.alt-choice small,.alt-choice a{color:#9be6bf}
 
 /* 검색창 추천 목록: 기존 WaveRoom 다크 UI, 검색 영역에 앵커링. */
 .keyword-find{position:relative;isolation:isolate;z-index:6}

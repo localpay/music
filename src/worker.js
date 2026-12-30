@@ -3,6 +3,7 @@ import { MIXES, GENRES } from '../public/mixes.js';
 import { toEpisode, toShow, toTopShow, podcastUrl } from '../public/podcast.js';
 import { ADAPTERS, SourceError, enabledSources, runSource, searchSource, syncResting } from './sources/index.js';
 import { canSuggestRemote, metadataSuggestions, suggestionSources } from '../public/suggestions.js';
+import { mixRadio, radioQueries } from '../public/radio.js';
 import { newCode, CODE } from './room.js';
 export { Room } from './room.js';
 
@@ -81,6 +82,24 @@ async function searchRadio(env, q) {
   return (await ytVideos(env, data.items.map((i) => i.id.videoId).filter(Boolean))).filter((t) => t.live);
 }
 
+// 곡 하나로 만드는 라디오: 곡 정보 1번, 공식 검색 2번(비슷한 분위기, 같은 가수)
+async function songRadio(env, { v, title, artist }) {
+  let seed = { id: v || '', title, artist };
+  if (v) {
+    const item = (await yt(env, 'videos', { part: 'snippet,topicDetails', id: v })).items?.[0];
+    if (!item) throw new ApiError(404, '이 곡의 정보를 찾을 수 없어요.');
+    seed = { id: v, title: item.snippet.title, artist: item.snippet.channelTitle, tags: item.snippet.tags || [], topics: item.topicDetails?.topicCategories || [] };
+  }
+  const plan = radioQueries(seed), ko = /[가-힣]/.test(`${seed.title} ${seed.artist}`);
+  const find = async (q) => {
+    const data = await yt(env, 'search', { part: 'id', type: 'video', videoCategoryId: '10', videoEmbeddable: 'true', videoSyndicated: 'true', maxResults: '50', regionCode: 'KR', ...(ko ? { relevanceLanguage: 'ko' } : {}), q });
+    return ytVideos(env, data.items.map((i) => i.id.videoId).filter(Boolean));
+  };
+  const [similar, same] = await Promise.allSettled([find(plan.similar), find(plan.artist)]);
+  if (similar.status === 'rejected' && same.status === 'rejected') throw similar.reason;
+  return mixRadio(seed, similar.value || [], same.value || []);
+}
+
 async function itunes(url) {
   const res = await fetch(url);
   if (!res.ok) throw new ApiError(502, '팟캐스트 서버가 응답하지 않아요. 잠시 후 다시 시도해 주세요.');
@@ -112,6 +131,11 @@ async function handle(url, env) {
       if (!q) throw new ApiError(400, '검색어를 입력해 주세요.');
       if (source === 'youtube' && p.get('live') === '1') return list(searchRadio(env, q), 1800); // 방송이 끝날 수 있어 30분만 보관
       return music ? runSource(source, env, use, (a, ctx) => searchSource(a, ctx, q)) : list(searchYouTube(env, q));
+    }
+    case '/api/radio': {
+      const v = p.get('v') || '', title = (p.get('q') || '').trim().slice(0, 100), artist = (p.get('a') || '').trim().slice(0, 60);
+      if (v ? !/^[\w-]{11}$/.test(v) : !title) throw new ApiError(400, '라디오를 만들 곡을 골라 주세요.');
+      return list(songRadio(env, { v, title, artist }), 86400);
     }
     case '/api/genre': {
       const g = genreOf();
@@ -206,7 +230,7 @@ export default {
     if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
 
     const p = url.searchParams;
-    const norm = ['source', 'q', 'id', 'v', 'list', 'genre', 'time', 'use', 'live'].filter((k) => p.has(k))
+    const norm = ['source', 'q', 'id', 'v', 'list', 'genre', 'time', 'use', 'live', 'a'].filter((k) => p.has(k))
       .map((k) => `${k}=${encodeURIComponent(k === 'q' ? p.get(k).trim().toLowerCase() : p.get(k))}`).join('&');
     const key = new Request(`${url.origin}${url.pathname}?${norm}`);
     const cache = caches.default;

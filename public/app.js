@@ -12,7 +12,7 @@ import * as P from './player.js';
 import { bindPlaybackLifecycle, isPageHidden, isDirectAudio } from './background.js';
 import { isYouTubeMusicTrack, youtubeMusicUrl, youtubeMusicIntent, youtubeMusicSearch } from './youtube-music.js';
 import { R, S, current, engine, hooks, keep, seek, step } from './player.js';
-import { NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackMenu } from './views.js';
+import { radioTracks, NAV, VIEWS, continueCard, daily, creditSheet, needsTaste, today, trackMenu } from './views.js';
 
 const now = () => document.body.classList.contains('now');
 
@@ -47,6 +47,7 @@ function paintAlternatives(t) {
   const box=$('alt-box'),yt=t?.source==='youtube',visible=!!t&&t.source!=='podcast'&&!t.live;
   box.hidden=!visible;
   if(!visible){altKey='';altResult=null;altPending=false;return;}
+  $('radio-open').hidden=!P.canRadio(t);$('radio-open').onclick=()=>P.startRadio(current());
   $('yt-open').hidden=!yt;
   if(yt)$('yt-open').href='https://www.youtube.com/watch?v='+encodeURIComponent(t.id);
   const key=altFor(t);
@@ -674,7 +675,7 @@ addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.class
 addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); document.body.classList.remove('drop'); P.takeFiles([...e.dataTransfer.files]); });
 
 /* ========== 연결 ========== */
-Object.assign(hooks, { paint, render, go, route, search });
+Object.assign(hooks, { paint, render, go, route, search, radio: radioTracks });
 $('dlg').onclick = (e) => { if (e.target === $('dlg')) $('dlg').close(); };
 $('create').onclick = () => {
   const old = P.lastRoom();

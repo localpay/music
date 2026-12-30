@@ -3,6 +3,7 @@ import { $, h, ask, item, note, pickFiles, share, sheet } from './ui.js';
 import { api, refreshTracks, setUse } from './data.js';
 import { allowedFor } from './license.js';
 import { createEngine } from './engine.js';
+import { RADIO_CTX } from './radio.js';
 import { isYouTubeMusicTrack, youtubeMusicPosition, youtubeMusicUrl } from './youtube-music.js';
 import { createMediaControls, isPageHidden, nextBackgroundIndex, isDirectAudio } from './background.js';
 import { createPlaybackProbe } from './playback-diagnostic.js';
@@ -55,7 +56,7 @@ export const sleeping = () => Boolean(sleepTimer || sleepEnd);
 const engineEvents = {
   state(on) {
     S.playing = on; S.waiting = false;
-    if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); }
+    if (on) { S.want = true; S.errors = 0; clearTimeout(nudge); remember(current()); feedRadio(); }
     else if(engine.isAudio()){S.want=false;checkpoint(true);}
     notify();
   },
@@ -474,6 +475,35 @@ export function playList(tracks, i = 0, ctx = '', { exact = false } = {}) {
   if (queue[i] !== tracks[i]) note('내 파일에 있는 곡이라 광고 없이 재생해요.');
   Object.assign(S, { queue, index: i, ctx, errors: 0 });
   start();
+}
+// 곡 라디오: 고른 곡을 바로 재생하고 비슷한 곡을 뒤에 이어 붙임. 끝에 가까워지면 지금 곡을 기준으로 더 찾음
+export const canRadio = (t) => Boolean(t && !R.room && !t.live && t.source !== 'podcast');
+export function startRadio(t) {
+  if (!canRadio(t) || waitForCastReturn()) return;
+  const ctx = RADIO_CTX + t.title.slice(0, 60);
+  feeding = null; fedAt = '';
+  if (current() && uid(current()) === uid(t) && engine.loaded()) { Object.assign(S, { queue: [current()], index: 0, ctx, errors: 0 }); saveSession(); notify(); hooks.render(); }
+  else playList([t], 0, ctx);
+  note('비슷한 곡을 찾고 있어요.');
+  feedRadio(true);
+}
+let feeding = null, fedAt = '';
+export async function feedRadio(first = false) {
+  const seed = current(), ctx = S.ctx;
+  if (feeding || R.room || !seed || !ctx?.startsWith(RADIO_CTX) || S.queue.length - S.index > 3) return;
+  const key = `${uid(seed)}|${S.queue.length}`;
+  if (key === fedAt) return; // 같은 자리에서 검색 한도를 거듭 쓰지 않음
+  fedAt = key;
+  const job = feeding = {};
+  try {
+    const got = await hooks.radio(seed);
+    if (job !== feeding || R.room || S.ctx !== ctx) return;
+    const have = new Set(S.queue.map(uid)), more = got.map(own).filter((t) => !have.has(uid(t)) && have.add(uid(t))).slice(0, 25);
+    if (S.index > 60) { S.queue.splice(0, S.index - 20); S.index = 20; }
+    S.queue.push(...more); saveSession(); notify();
+    if (first) note(more.length ? `비슷한 곡 ${more.length}곡을 이어서 재생해요.` : '비슷한 곡을 찾지 못했어요. 다른 곡으로 시도해 보세요.', !more.length);
+    if (hooks.route().name === 'queue') hooks.render();
+  } catch (e) { if (job === feeding) note(e.message, true); } finally { if (job === feeding) feeding = null; }
 }
 export function replaceCurrent(t, original) {
   if (R.room || current() !== original || !allowedFor(t, S.use)||waitForCastReturn()) return;
