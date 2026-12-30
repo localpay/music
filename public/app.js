@@ -1,5 +1,5 @@
 // 앱의 시작점: 화면 이동, 재생 화면 그리기, 검색, 음성, 단축키, 설치
-import { $, artOf, fmt, h, ic, item, note, setIcon, share, sheet, ask } from './ui.js';
+import { $, artOf, drawMotion, fmt, h, ic, item, note, setIcon, share, sheet, ask } from './ui.js';
 import { api, countStation, episodes, findShows, findStations, loadSources, refreshTracks, resolveLink, searchRadio, searchTracks } from './data.js';
 import { findLocal, hasFile } from './local-files.js';
 import { parseYouTubeLink } from './commands.js';
@@ -28,6 +28,17 @@ function button(id, icon, label, fn, pressed) {
   b.setAttribute('aria-label', label); b.onclick = fn; b.disabled = false;
   if (pressed === undefined) b.removeAttribute('aria-pressed'); else b.setAttribute('aria-pressed', pressed);
 }
+// 표지가 있으면 표지를, 없거나 불러오지 못하면 움직이는 그림을 보여 줌. 재생 중이고 화면에 보일 때만 움직임
+const badArt = new Set();
+function paintArt(t, open) {
+  const bare = !t.art || badArt.has(t.art);
+  for (const [name, seen] of [['now', open], ['mini', !open]]) {
+    const img = $(`${name}-art`), viz = $(`${name}-viz`);
+    img.hidden = bare; viz.hidden = !bare;
+    if (bare) { drawMotion(viz, t); viz.classList.toggle('go', seen && S.playing); } else setImg(img, t.art);
+  }
+}
+for (const id of ['now-art', 'mini-art']) $(id).addEventListener('error', (e) => { const src = e.target.getAttribute('src'); if (!src || badArt.has(src)) return; badArt.add(src); if (current()?.art === src) paintArt(current(), now()); });
 const setImg = (el, src) => { if (el.getAttribute('src') !== src) el.src = src; };
 
 // 현재 곡을 바꾸면 자동 탐색. 결과가 늦게 도착해도 다른 곡에는 표시되지 않음.
@@ -254,7 +265,7 @@ function paint() {
   document.querySelectorAll('[data-toggle=now]').forEach((b) => { setIcon(b, on ? 'pause' : 'play'); b.setAttribute('aria-label', on ? '일시정지' : `${t.title} 이어 듣기`); });
   for (const id of ['mini-play', 'k-play']) { setIcon($(id), on ? 'pause' : 'play'); $(id).setAttribute('aria-label', on ? '일시정지' : '재생'); $(id).onclick = P.toggle; }
   $('background-status').textContent=yt?(P.lockApplies()?'잠금 모드 · 재생 경로를 선택해 주세요':P.autoBackgroundApplies()?'자동 전환 대기 · '+(P.approvedBackgroundCandidate()?'예약한 오디오':'다음 오디오 곡'):'YouTube · 웨이브룸에서는 화면을 켜고 듣기'):engine.isCast()?'스피커 연결 · 화면을 잠가도 현재 곡 재생':isDirectAudio(t)?(P.mediaSessionSupported()?'화면 잠금 재생 · 잠금화면에서 조작':'화면 잠금 재생 · 잠금화면 조작은 브라우저에 따라 다름'):'';
-  setImg($('mini-art'), artOf(t)); setImg($('now-art'), artOf(t));
+  paintArt(t, open);
   $('mini-title').textContent = $('now-title').textContent = t.title;
   $('mini-artist').textContent = P.cast.status().ending ? '휴대폰으로 가져오는 중…' : P.cast.status().connected ? P.cast.status().name+' · Cast 버튼으로 폰 재생' : S.waiting ? '불러오는 중' : t.artist || SOURCES[t.source].name;
   const a = $('now-artist');

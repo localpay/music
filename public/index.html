@@ -40,7 +40,7 @@
 <section id="now" aria-label="지금 재생 중" inert>
   <header><button id="now-close" class="ib" aria-label="닫기"></button><p><small id="now-from"></small><b id="now-ctx"></b></p><button id="now-mic" class="ib" aria-label="음성 명령" aria-pressed="false"></button><button id="now-more" class="ib" aria-label="더 보기"></button></header>
   <div class="body">
-    <div id="slot"><img id="now-art" alt=""></div>
+    <div id="slot"><img id="now-art" alt=""><div id="now-viz" class="viz" aria-hidden="true" hidden></div></div>
     <div class="ctl">
       <div class="ttl"><div><h2 id="now-title"></h2><a id="now-artist" target="_blank" rel="noopener"></a><div id="credit"><em id="now-badge" class="badge"></em><a id="credit-lic" target="_blank" rel="noopener license" hidden></a><button id="credit-more" type="button" aria-label="출처와 라이선스 보기" hidden>출처</button></div></div><button id="now-like" class="ib like" aria-label="좋아요"></button></div>
       <div id="alt-box" hidden><span id="alt-status" role="status" aria-live="polite"></span><button id="alt-open" type="button" hidden>후보 보기</button><button id="radio-open" type="button">이 곡으로 라디오</button><a id="yt-open" target="_blank" rel="noopener">YouTube에서 열기</a></div>
@@ -77,7 +77,7 @@
     <a id="mini-yt-music" target="_blank" rel="noopener" hidden>YouTube Music ↗</a>
   </div>
   <div id="mini" hidden>
-    <button id="mini-open"><img id="mini-art" alt=""><span><b id="mini-title"></b><small id="mini-artist"></small></span></button>
+    <button id="mini-open"><img id="mini-art" alt=""><i id="mini-viz" class="viz" aria-hidden="true" hidden></i><span><b id="mini-title"></b><small id="mini-artist"></small></span></button>
     <button id="mini-cast" class="ib cast-btn" aria-label="Cast 연결 상태 및 해결 방법" data-cast-state="help"></button><button id="mini-cast-disconnect" class="ib" aria-label="Cast 연결 해제" hidden></button><button id="mini-room" class="ib" aria-label="같이 듣기"></button><button id="mini-like" class="ib like" aria-label="좋아요"></button><button id="mini-play" class="ib" aria-label="재생"></button>
     <i id="mini-bar"></i>
   </div>

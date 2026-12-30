@@ -31,11 +31,13 @@ const toDaily = () => act('play', '오늘의 플레이리스트', '#/daily');
 const toSearch = () => act('search', '곡 찾기', '#/search');
 const none = (q) => empty(`"${q}" 결과가 없어요. 다른 말로 찾아 보세요.`, toSearch(), toDaily());
 const image = (src) => h('img', { alt: '', loading: 'lazy', decoding: 'async', onerror() { this.onerror = null; this.src = '/icon.svg'; }, src: src || '/icon.svg' });
+// 곡 그림을 불러오지 못하면 로고 대신 곡마다 다른 무늬로
+const trackImage = (t) => { const e = image(artOf(t)); if (t.art) e.onerror = () => { e.onerror = null; e.src = artOf({ ...t, art: '' }); }; return e; };
 const card = (inner, title, sub, act) => h(typeof act === 'string' ? 'a' : 'button', { className: 'card', ...(typeof act === 'string' ? { href: act } : { type: 'button', onclick: act }) }, inner, title && h('b', { textContent: title }), h('small', { textContent: sub }));
 const mixCard = (m, why) => card(cover(m.id, m.title, m), '', why || m.desc, `#/mix/${m.id}`);
 let showInfo = null;
 const showCard = (p) => { const c = card(image(p.art), p.title, p.artist, `#/podcast/${p.id}`); c.onclick = () => { showInfo = p; }; return c; };
-const trackCards = (ts, ctx, n = 14) => shelf(ts.slice(0, n).map((t, i) => card(image(artOf(t)), t.title, t.artist || SOURCES[t.source].name, () => P.playList(ts, i, ctx))));
+const trackCards = (ts, ctx, n = 14) => shelf(ts.slice(0, n).map((t, i) => card(trackImage(t), t.title, t.artist || SOURCES[t.source].name, () => P.playList(ts, i, ctx))));
 const times = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 // 실제 카드·곡 줄과 같은 크기의 자리 표시
 const bone = (cls) => h('i', { className: `bone ${cls}` });
@@ -91,7 +93,7 @@ export function trackMenu(t, extra = []) {
 function row(t, onclick, { sub, tail, cls = '', extra, quick, mixed } = {}) {
   const lost = t.source === 'local' && !hasFile(t.id), mineToo = t.source === 'youtube' && matchLocal(t);
   const el = h('div', { className: `row ${cls}${mixed ? ' mixed' : ''}${quick ? ' quickrow' : ''}`, 'data-uid': uid(t) },
-    h('button', { className: 'hit', type: 'button', onclick }, image(artOf(t)), h('span', {}, h('b', { textContent: t.title }),
+    h('button', { className: 'hit', type: 'button', onclick }, trackImage(t), h('span', {}, h('b', { textContent: t.title }),
       h('small', { textContent: lost ? '파일을 다시 골라야 들을 수 있어요' : sub || [t.live && '라이브', mineToo && '내 파일로 재생', t.artist, t.why].filter(Boolean).join(' · ') }), mixed && badge(t))),
     tail ?? [quick && ib('later', `${t.title} 다음 곡으로 추가`, () => P.enqueue(t, true)), h('button', { className: 'ib like', type: 'button', 'data-like': uid(t), 'aria-label': `${t.title} 좋아요`, 'aria-pressed': P.liked(t), onclick: () => P.like(t) }, ic('heart')), ib('more', `${t.title} 더 보기`, () => trackMenu(t, extra?.() || []))]);
   if (current() && uid(current()) === uid(t)) el.classList.add('on');
@@ -278,7 +280,7 @@ export function continueCard() {
   }
   const { track: t, pos, fromHistory } = r;
   const play = () => { if (fromHistory) P.playList(S.history, 0, '최근 들은 곡'); else P.toggle(); };
-  return h('section', { className: 'resume', 'data-resume': uid(t), 'aria-label': '이어 듣기' }, image(artOf(t)),
+  return h('section', { className: 'resume', 'data-resume': uid(t), 'aria-label': '이어 듣기' }, trackImage(t),
     h('div', {}, h('small', { textContent: '이어 듣기' }), h('b', { textContent: t.title }), h('small', { textContent: [t.artist, pos > 5 && `${fmt(pos)}부터`].filter(Boolean).join(' · ') })),
     h('button', { className: 'ib play2', type: 'button', 'data-toggle': fromHistory ? '' : 'now', 'aria-label': `${t.title} 이어 듣기`, onclick: play }, ic('play')));
 }

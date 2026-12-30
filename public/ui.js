@@ -86,6 +86,22 @@ export function artOf(t) {
   if (!uris.has(t.id)) { const l = look(t.id); uris.set(t.id, `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 0 72 72" color="${l.fg}" stroke="${l.fg}" fill="none" stroke-width="2.600" stroke-linecap="round"><path d="M0 0H100V100H0z" fill="${l.bg}" stroke="none"/>${PATTERNS[l.art](hash(t.id))}</svg>`)}`); }
   return uris.get(t.id);
 }
+// 표지가 없는 곡의 움직이는 그림. 곡마다 색과 모양이 정해져 있고, 움직임은 style.css의 .viz가 맡음
+const WAVE = (y, a) => `M0 ${y}${range(8, (i) => `q12.500 ${i % 2 ? a : -a} 25 0`)}V100H0z`; // 주기 50이라 절반 옮기면 이어짐
+const MOTION = {
+  waves: () => `<circle class="glow" cx="50" cy="38" r="17"/><g class="flow"><path class="w1" d="${WAVE(58, 16)}"/><path class="w2" d="${WAVE(68, 13)}"/><path class="w3" d="${WAVE(79, 10)}"/></g>`,
+  bars: () => `<g class="beat">${range(9, (i) => `<rect x="${11 + i * 9}" y="14" width="6" height="72" rx="3"/>`)}</g>`,
+  voice: () => `<g class="talk">${range(13, (i) => { const n = 12 + 44 * Math.sin(((i + 1) / 14) * Math.PI); return `<rect x="${10.5 + i * 6.2}" y="${(50 - n / 2).toFixed(1)}" width="3.200" height="${n.toFixed(1)}" rx="1.600"/>`; })}</g>`,
+  rings: () => `<g class="ring">${range(4, () => '<circle cx="50" cy="50" r="46"/>')}</g><circle class="core" cx="50" cy="50" r="11"/>`,
+};
+export const motionOf = (t) => (t.source === 'station' ? 'rings' : t.source === 'podcast' || t.source === 'book' ? 'voice' : ['waves', 'bars', 'rings'][(hash(t.id) >>> 7) % 3]);
+export function drawMotion(el, t) {
+  const key = `${t.source}:${t.id}`;
+  if (el.dataset.key === key) return;
+  const l = look(t.id); el.dataset.key = key;
+  el.style.setProperty('--b', l.bg); el.style.setProperty('--f', l.fg);
+  el.replaceChildren(svg('', '0 0 100 100', MOTION[motionOf(t)]()));
+}
 // 시간대 하늘과 언덕
 let skies = 0;
 export function sky(d) {
